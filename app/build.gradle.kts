@@ -70,5 +70,9 @@ resGuard {
         "res/*/m3_*",
         "res/*/m3_*",
         "res/*/m3_*",
+        "res/*/ic_*",
+        "res/*/_*",
+        "res/*/$*",
+        "res/*/notification_",
     )
 }

@@ -3,6 +3,7 @@ package com.aabres.resguard
 import com.android.build.api.artifact.SingleArtifact
 import com.android.build.api.variant.AndroidComponentsExtension
 import com.android.build.api.variant.ApplicationAndroidComponentsExtension
+import com.android.build.gradle.AppExtension
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 
@@ -60,6 +61,7 @@ class ResGuardPlugin : Plugin<Project> {
                         "outputs/resguard/$variantName/apk-mapping.txt"
                     )
                 )
+                wireSigningConfig(project, task, variant.buildType ?: variantName)
             }
             // SingleArtifact.APK 属于 ContainsMany（目录中可能含多份 APK），
             // 必须通过 toTransformMany + ArtifactTransformationRequest.submit 对每份 APK 逐个处理
@@ -100,6 +102,26 @@ class ResGuardPlugin : Plugin<Project> {
                 )
                 .toTransform(SingleArtifact.BUNDLE)
         }
+    }
+
+    /**
+     * 从 AGP 的 DSL 中提取指定 buildType 的签名配置并注入到 APK 任务。
+     *
+     * 使用 [AppExtension]（AGP 3.x 起的稳定接口）以兼容 AGP 7/8；debug 构建下 AGP 会自动把
+     * 签名指向 `~/.android/debug.keystore`，无需用户额外配置。
+     */
+    private fun wireSigningConfig(project: Project, task: ResGuardApkTask, buildTypeName: String) {
+        val appExt = project.extensions.findByType(AppExtension::class.java) ?: return
+        val signing = appExt.buildTypes.findByName(buildTypeName)?.signingConfig ?: return
+        val storeFile = signing.storeFile ?: return
+        task.signingStoreFile.set(storeFile)
+        signing.storePassword?.let { task.signingStorePassword.set(it) }
+        signing.keyAlias?.let { task.signingKeyAlias.set(it) }
+        (signing.keyPassword ?: signing.storePassword)?.let { task.signingKeyPassword.set(it) }
+        signing.storeType?.let { task.signingStoreType.set(it) }
+        task.signingV1Enabled.set(signing.enableV1Signing ?: true)
+        task.signingV2Enabled.set(signing.enableV2Signing ?: true)
+        task.signingV3Enabled.set(signing.enableV3Signing ?: true)
     }
 
     companion object {

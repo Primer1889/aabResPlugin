@@ -35,6 +35,10 @@ dependencies {
     // 并且锁死 3.x——protobuf-java 4.x 已移除 GeneratedMessageV3，而 aapt2 生成的类仍继承该基类。
     implementation("com.google.protobuf:protobuf-java:3.25.5")
 
+    // Android 官方 APK 签名库：混淆后重写了 res/ 文件路径，V1 manifest 与 V2/V3 signing block
+    // 都会失效，必须重新做一次签名才能通过 PackageManager 的证书校验。
+    implementation("com.android.tools.build:apksig:8.7.2")
+
     implementation(kotlin("stdlib"))
 
     testImplementation("junit:junit:4.13.2")

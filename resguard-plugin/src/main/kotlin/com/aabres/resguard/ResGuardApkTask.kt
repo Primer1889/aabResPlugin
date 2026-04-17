@@ -1,5 +1,7 @@
 package com.aabres.resguard
 
+import com.aabres.resguard.internal.ApkResigner
+import com.aabres.resguard.internal.ApkResourceTableRewriter
 import com.aabres.resguard.internal.ResObfuscator
 import com.android.build.api.artifact.ArtifactTransformationRequest
 import org.gradle.api.DefaultTask
@@ -9,6 +11,7 @@ import org.gradle.api.provider.Property
 import org.gradle.api.provider.SetProperty
 import org.gradle.api.tasks.CacheableTask
 import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.Optional
@@ -20,11 +23,13 @@ import org.gradle.api.tasks.TaskAction
 import java.io.File
 
 /**
- * 对变体产出的 APK 目录进行资源混淆。
+ * 对变体产出的 APK 目录进行资源混淆，并用 apksig 重新签名。
  *
  * 对应 AGP 的 [com.android.build.api.artifact.SingleArtifact.APK]，该产物虽为单一路径类型
  * 但在 AGP 内部被标记为 ContainsMany（可能同时产出 universal / ABI 拆分 / density 拆分等多份
  * APK），因此必须通过 [ArtifactTransformationRequest.submit] 对每一份 APK 单独变换。
+ *
+ * SingleArtifact.APK 是 AGP 打包流水线的**终点**，交给我们时已经签过名，重写 ZIP 条目后必须重签。
  */
 @CacheableTask
 abstract class ResGuardApkTask : DefaultTask() {
@@ -55,6 +60,41 @@ abstract class ResGuardApkTask : DefaultTask() {
     @get:Internal
     abstract val transformationRequest: Property<ArtifactTransformationRequest<ResGuardApkTask>>
 
+    // ---- 签名配置（可选）：当变体有签名配置时由插件端自动注入 ----
+
+    @get:InputFile
+    @get:Optional
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val signingStoreFile: RegularFileProperty
+
+    @get:Input
+    @get:Optional
+    abstract val signingStorePassword: Property<String>
+
+    @get:Input
+    @get:Optional
+    abstract val signingKeyAlias: Property<String>
+
+    @get:Input
+    @get:Optional
+    abstract val signingKeyPassword: Property<String>
+
+    @get:Input
+    @get:Optional
+    abstract val signingStoreType: Property<String>
+
+    @get:Input
+    @get:Optional
+    abstract val signingV1Enabled: Property<Boolean>
+
+    @get:Input
+    @get:Optional
+    abstract val signingV2Enabled: Property<Boolean>
+
+    @get:Input
+    @get:Optional
+    abstract val signingV3Enabled: Property<Boolean>
+
     @TaskAction
     fun transform() {
         val outDir: File = outputApkDir.get().asFile.apply {
@@ -71,10 +111,12 @@ abstract class ResGuardApkTask : DefaultTask() {
             "[ResGuard] APK 任务: variant=${variantName.get()}, enable=$isEnabled, " +
                 "whitelist=${whitelist.size} 条"
         )
-        if (isEnabled) {
+
+        val credentials = resolveCredentials()
+        if (isEnabled && credentials == null) {
             logger.warn(
-                "[ResGuard] 提示：APK 模式仅改写 ZIP 内的 res 文件路径，尚未同步更新 resources.arsc 中的 " +
-                    "字符串池引用。若最终产物以 APK 直装为主，推荐走 bundle 流程（AAB 已自动同步 resources.pb）。"
+                "[ResGuard] 未找到 ${variantName.get()} 变体的签名配置，混淆后的 APK 将无法直接安装；" +
+                    "请在 android.signingConfigs 中配置签名，或在生成的 APK 上手动执行 apksigner。"
             )
         }
 
@@ -95,13 +137,37 @@ abstract class ResGuardApkTask : DefaultTask() {
                 input = input,
                 output = output,
                 mappingSink = mappingText,
-                logger = logger
+                logger = logger,
+                hook = ApkResourceTableRewriter
             )
+
+            if (isEnabled && credentials != null) {
+                ApkResigner.resignInPlace(output, credentials, logger)
+            }
+
             mappingText.appendLine()
             output
         }
 
         mappingOut.writeText(mappingText.toString(), Charsets.UTF_8)
         logger.lifecycle("[ResGuard] APK 映射文件已输出: ${mappingOut.absolutePath}")
+    }
+
+    private fun resolveCredentials(): ApkResigner.SigningCredentials? {
+        val storeFile = signingStoreFile.orNull?.asFile ?: return null
+        val storePassword = signingStorePassword.orNull ?: return null
+        val keyAlias = signingKeyAlias.orNull ?: return null
+        val keyPassword = signingKeyPassword.orNull ?: storePassword
+        if (!storeFile.exists()) return null
+        return ApkResigner.SigningCredentials(
+            storeFile = storeFile,
+            storePassword = storePassword,
+            keyAlias = keyAlias,
+            keyPassword = keyPassword,
+            storeType = signingStoreType.orNull,
+            enableV1 = signingV1Enabled.getOrElse(true),
+            enableV2 = signingV2Enabled.getOrElse(true),
+            enableV3 = signingV3Enabled.getOrElse(true)
+        )
     }
 }
