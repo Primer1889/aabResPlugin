@@ -57,10 +57,12 @@ abstract class ResGuardBundleTask : DefaultTask() {
         val whitelist = whiteList.getOrElse(emptySet()).toList()
         val verboseLog = verbose.getOrElse(false)
 
+        logger.lifecycle("[ResGuard] ============ BUNDLE TASK START ============")
         logger.lifecycle(
-            "[ResGuard] Bundle 任务: variant=${variantName.get()}, enable=$isEnabled, " +
-                "input=${src.name}, whitelist=${whitelist.size} 条"
+            "[ResGuard] variant=${variantName.get()}, enable=$isEnabled, whitelist=${whitelist.size} 条"
         )
+        logger.lifecycle("[ResGuard] input  = ${src.absolutePath} (${src.length()}B)")
+        logger.lifecycle("[ResGuard] output = ${dst.absolutePath}")
 
         val mappingText = StringBuilder()
         mappingText.appendLine("# ResGuard mapping - mode=BUNDLE, variant=${variantName.get()}, enabled=$isEnabled")
@@ -80,6 +82,7 @@ abstract class ResGuardBundleTask : DefaultTask() {
         )
 
         mappingOut.writeText(mappingText.toString(), Charsets.UTF_8)
-        logger.lifecycle("[ResGuard] Bundle 映射文件已输出: ${mappingOut.absolutePath}")
+        logger.lifecycle("[ResGuard] 映射文件 = ${mappingOut.absolutePath}")
+        logger.lifecycle("[ResGuard] ============ BUNDLE TASK END ============")
     }
 }

@@ -29,8 +29,24 @@ internal object ResObfuscator {
      * 可选扩展：外部可通过 [Hook] 对 resources.arsc / resources.pb 做进一步修正。
      * 默认实现为直通返回 null 表示不改写。
      */
-    fun interface Hook {
-        fun rewriteEntry(entryName: String, rawBytes: ByteArray, mapping: Map<String, String>): ByteArray?
+    interface Hook {
+        fun rewriteEntry(
+            entryName: String,
+            rawBytes: ByteArray,
+            mapping: Map<String, String>,
+            logger: Logger
+        ): ByteArray?
+
+        companion object {
+            val NOOP: Hook = object : Hook {
+                override fun rewriteEntry(
+                    entryName: String,
+                    rawBytes: ByteArray,
+                    mapping: Map<String, String>,
+                    logger: Logger
+                ): ByteArray? = null
+            }
+        }
     }
 
     /**
@@ -47,11 +63,15 @@ internal object ResObfuscator {
         output: File,
         mappingSink: StringBuilder,
         logger: Logger,
-        hook: Hook = Hook { _, _, _ -> null }
+        hook: Hook = Hook.NOOP
     ) {
         output.parentFile?.mkdirs()
 
         mappingSink.appendLine("## archive: ${input.name}")
+        logger.lifecycle(
+            "[ResGuard] processZip START mode=$mode, in=${input.absolutePath} (${input.length()}B), " +
+                "out=${output.absolutePath}, hook=${hook.javaClass.simpleName}"
+        )
         if (!enabled) {
             logger.lifecycle("[ResGuard] enable=false，直通复制: ${input.name}")
             input.copyTo(output, overwrite = true)
@@ -80,6 +100,10 @@ internal object ResObfuscator {
                 originalEntries += it.nextElement().name
             }
         }
+        val resScopeCount = originalEntries.count { !it.endsWith("/") && it.startsWith(resPrefix) }
+        logger.lifecycle(
+            "[ResGuard] 扫描完成：共 ${originalEntries.size} 个条目，其中 $resScopeCount 个落在 $resPrefix 范围内"
+        )
 
         val generator = NameGenerator()
         val dirNameCache = HashMap<String, String>()
@@ -115,6 +139,7 @@ internal object ResObfuscator {
             pathMapping[normalized] = "$resPrefix$newTypeDir/$newFile"
         }
 
+        var hookRewritten = 0
         ZipFile(input).use { zf ->
             ZipOutputStream(BufferedOutputStream(FileOutputStream(output))).use { zos ->
                 zos.setLevel(Deflater.DEFAULT_COMPRESSION)
@@ -126,7 +151,9 @@ internal object ResObfuscator {
 
                     val raw = if (entry.isDirectory) ByteArray(0)
                     else zf.getInputStream(entry).use { stream -> stream.readBytes() }
-                    val payload = hook.rewriteEntry(newName, raw, pathMapping) ?: raw
+                    val rewritten = hook.rewriteEntry(newName, raw, pathMapping, logger)
+                    val payload = rewritten ?: raw
+                    if (rewritten != null) hookRewritten++
 
                     val outEntry = cloneEntry(entry, newName, payload)
                     zos.putNextEntry(outEntry)
@@ -142,8 +169,9 @@ internal object ResObfuscator {
         }
 
         logger.lifecycle(
-            "[ResGuard] 处理完成: ${input.name} -> ${output.name}, " +
-                "重命名 ${pathMapping.size} 项, 目录 ${dirNameCache.size} 个"
+            "[ResGuard] processZip DONE mode=$mode, ${input.name} -> ${output.name}, " +
+                "重命名 ${pathMapping.size} 项, 目录 ${dirNameCache.size} 个, Hook 改写 $hookRewritten 个, " +
+                "输出大小=${output.length()}B"
         )
     }
 

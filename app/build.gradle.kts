@@ -57,6 +57,8 @@ resGuard {
         "kotlin/**",
         "assets/**",
         "lib/**",
+        // aab 混淆白名单
+        "base/res/layout/mtrl_*",
         // 启动图标相关保留，避免桌面图标丢失
         "res/mipmap*/ic_launcher*",
         "res/drawable*/ic_launcher*",

@@ -21,16 +21,23 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
     override fun rewriteEntry(
         entryName: String,
         rawBytes: ByteArray,
-        mapping: Map<String, String>
+        mapping: Map<String, String>,
+        logger: Logger
     ): ByteArray? {
         if (entryName != "base/resources.pb") return null
-        if (mapping.isEmpty()) return null
+        if (mapping.isEmpty()) {
+            logger.lifecycle("[ResGuard] resources.pb: mapping 为空，跳过")
+            return null
+        }
 
         val strippedMapping: Map<String, String> = mapping
             .filterKeys { it.startsWith(MODULE_PREFIX) }
             .mapKeys { it.key.removePrefix(MODULE_PREFIX) }
             .mapValues { it.value.removePrefix(MODULE_PREFIX) }
-        if (strippedMapping.isEmpty()) return null
+        if (strippedMapping.isEmpty()) {
+            logger.lifecycle("[ResGuard] resources.pb: 没有 $MODULE_PREFIX 前缀的映射，跳过")
+            return null
+        }
 
         val table = Resources.ResourceTable.parseFrom(rawBytes)
         val builder = table.toBuilder()
@@ -50,11 +57,18 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
             }
         }
 
-        return if (updated > 0) builder.build().toByteArray() else null
-    }
-
-    fun logSummary(logger: Logger, updatedCount: Int) {
-        logger.lifecycle("[ResGuard] resources.pb 同步更新 $updatedCount 个 FileReference 路径")
+        if (updated == 0) {
+            logger.lifecycle(
+                "[ResGuard] resources.pb 扫描完成，没有需要更新的 FileReference" +
+                    "（mapping=${strippedMapping.size} 条）"
+            )
+            return null
+        }
+        logger.lifecycle(
+            "[ResGuard] resources.pb 同步更新 $updated 个 FileReference 路径" +
+                "（mapping=${strippedMapping.size} 条）"
+        )
+        return builder.build().toByteArray()
     }
 
     private fun updateValue(
