@@ -1,0 +1,160 @@
+package com.aabres.resguard.internal
+
+import org.gradle.api.logging.Logger
+import java.io.BufferedOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.util.zip.CRC32
+import java.util.zip.Deflater
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
+
+/**
+ * 资源混淆核心：读取 APK 或 AAB（均为 ZIP 格式），对 res 目录下非白名单文件进行短名重写，
+ * 并将重命名映射追加写入调用方提供的 [StringBuilder]。
+ *
+ * 设计说明：
+ * - APK 模式：混淆 res 目录下的资源；resources.arsc、AndroidManifest.xml 等保留在白名单中。
+ * - AAB 模式：混淆 base 下的 res 目录；resources.pb、manifest 目录等保留在白名单中。
+ * - 不会修改 resources.arsc 或 resources.pb 本身；如需达到 AndResGuard 级别的完整混淆，
+ *   需要后续接入 AAPT2 proto / ARSC 二进制解析来同步更新资源索引表，已通过 [Hook] 预留扩展点。
+ * - 输出的 ZIP 始终保持与输入相同的目录结构与压缩级别，避免打包后签名校验失败。
+ */
+internal object ResObfuscator {
+
+    enum class Mode { APK, BUNDLE }
+
+    /**
+     * 可选扩展：外部可通过 [Hook] 对 resources.arsc / resources.pb 做进一步修正。
+     * 默认实现为直通返回 null 表示不改写。
+     */
+    fun interface Hook {
+        fun rewriteEntry(entryName: String, rawBytes: ByteArray, mapping: Map<String, String>): ByteArray?
+    }
+
+    /**
+     * 处理单个 ZIP（APK 或 AAB 的 base）：
+     * - 若 [enabled] 为 false，执行直通复制并在 [mappingSink] 记录跳过原因。
+     * - 否则遍历条目，对匹配 res 前缀且不命中 [whiteList] 的条目进行短名映射并重写 ZIP。
+     */
+    fun processZip(
+        mode: Mode,
+        enabled: Boolean,
+        verbose: Boolean,
+        whiteList: List<String>,
+        input: File,
+        output: File,
+        mappingSink: StringBuilder,
+        logger: Logger,
+        hook: Hook = Hook { _, _, _ -> null }
+    ) {
+        output.parentFile?.mkdirs()
+
+        mappingSink.appendLine("## archive: ${input.name}")
+        if (!enabled) {
+            logger.lifecycle("[ResGuard] enable=false，直通复制: ${input.name}")
+            input.copyTo(output, overwrite = true)
+            mappingSink.appendLine("SKIP:disabled (passthrough copy)")
+            return
+        }
+
+        val matcher = GlobMatcher(whiteList)
+        val resPrefix = when (mode) {
+            Mode.APK -> "res/"
+            Mode.BUNDLE -> "base/res/"
+        }
+
+        val originalEntries = mutableListOf<String>()
+        ZipFile(input).use { zf ->
+            val it = zf.entries()
+            while (it.hasMoreElements()) {
+                originalEntries += it.nextElement().name
+            }
+        }
+
+        val generator = NameGenerator()
+        val dirNameCache = HashMap<String, String>()
+        val pathMapping = LinkedHashMap<String, String>()
+        val usedNewNames = HashSet<String>()
+
+        for (name in originalEntries) {
+            val normalized = name.replace('\\', '/')
+            if (normalized.endsWith("/")) continue
+            if (!normalized.startsWith(resPrefix)) continue
+            if (matcher.matches(normalized)) {
+                if (verbose) mappingSink.appendLine("$normalized -> SKIP:whitelist")
+                continue
+            }
+
+            val inner = normalized.substring(resPrefix.length)
+            val slash = inner.indexOf('/')
+            if (slash <= 0) {
+                if (verbose) mappingSink.appendLine("$normalized -> SKIP:no-type-dir")
+                continue
+            }
+            val typeDir = inner.substring(0, slash)
+            val fileName = inner.substring(slash + 1)
+            val dot = fileName.lastIndexOf('.')
+            val ext = if (dot >= 0) fileName.substring(dot) else ""
+
+            val newTypeDir = dirNameCache.getOrPut(typeDir) { generator.next() }
+            var newFile: String
+            do {
+                newFile = generator.next() + ext
+            } while (!usedNewNames.add("$newTypeDir/$newFile"))
+
+            pathMapping[normalized] = "$resPrefix$newTypeDir/$newFile"
+        }
+
+        ZipFile(input).use { zf ->
+            ZipOutputStream(BufferedOutputStream(FileOutputStream(output))).use { zos ->
+                zos.setLevel(Deflater.DEFAULT_COMPRESSION)
+                val iter = zf.entries()
+                while (iter.hasMoreElements()) {
+                    val entry = iter.nextElement()
+                    val oldName = entry.name.replace('\\', '/')
+                    val newName = pathMapping[oldName] ?: oldName
+
+                    val raw = if (entry.isDirectory) ByteArray(0)
+                    else zf.getInputStream(entry).use { stream -> stream.readBytes() }
+                    val payload = hook.rewriteEntry(newName, raw, pathMapping) ?: raw
+
+                    val outEntry = cloneEntry(entry, newName, payload)
+                    zos.putNextEntry(outEntry)
+                    if (!entry.isDirectory) zos.write(payload)
+                    zos.closeEntry()
+
+                    if (oldName != newName) {
+                        mappingSink.appendLine("$oldName -> $newName")
+                        if (verbose) logger.lifecycle("[ResGuard] $oldName -> $newName")
+                    }
+                }
+            }
+        }
+
+        logger.lifecycle(
+            "[ResGuard] 处理完成: ${input.name} -> ${output.name}, " +
+                "重命名 ${pathMapping.size} 项, 目录 ${dirNameCache.size} 个"
+        )
+    }
+
+    /**
+     * 克隆 ZipEntry，保留原有的 STORED 或 DEFLATED 方式；对 STORED 需要重新计算 CRC 与 size。
+     */
+    private fun cloneEntry(src: ZipEntry, newName: String, payload: ByteArray): ZipEntry {
+        val ze = ZipEntry(newName)
+        ze.method = src.method
+        ze.time = src.time
+        if (src.comment != null) ze.comment = src.comment
+        if (src.extra != null) ze.extra = src.extra
+        if (src.method == ZipEntry.STORED) {
+            val crc = CRC32()
+            crc.update(payload)
+            ze.size = payload.size.toLong()
+            ze.compressedSize = payload.size.toLong()
+            ze.crc = crc.value
+        }
+        return ze
+    }
+}

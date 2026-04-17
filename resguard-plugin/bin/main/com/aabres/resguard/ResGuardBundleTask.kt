@@ -1,0 +1,83 @@
+package com.aabres.resguard
+
+import com.aabres.resguard.internal.ResObfuscator
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.provider.SetProperty
+import org.gradle.api.tasks.CacheableTask
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.Optional
+import org.gradle.api.tasks.OutputFile
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
+
+/**
+ * 对变体产出的 AAB 进行资源混淆。
+ *
+ * 对应 AGP 的 [com.android.build.api.artifact.SingleArtifact.BUNDLE]，是单文件 RegularFile，
+ * 可直接使用 toTransform 接入。
+ */
+@CacheableTask
+abstract class ResGuardBundleTask : DefaultTask() {
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val inputBundle: RegularFileProperty
+
+    @get:OutputFile
+    abstract val outputBundle: RegularFileProperty
+
+    @get:Input
+    abstract val guardEnabled: Property<Boolean>
+
+    @get:Input
+    @get:Optional
+    abstract val verbose: Property<Boolean>
+
+    @get:Input
+    abstract val whiteList: SetProperty<String>
+
+    @get:Input
+    abstract val variantName: Property<String>
+
+    @get:OutputFile
+    abstract val mappingFile: RegularFileProperty
+
+    @TaskAction
+    fun transform() {
+        val src = inputBundle.get().asFile
+        val dst = outputBundle.get().asFile.apply { parentFile?.mkdirs() }
+        val mappingOut = mappingFile.get().asFile.also { it.parentFile?.mkdirs() }
+
+        val isEnabled = guardEnabled.getOrElse(true)
+        val whitelist = whiteList.getOrElse(emptySet()).toList()
+        val verboseLog = verbose.getOrElse(false)
+
+        logger.lifecycle(
+            "[ResGuard] Bundle 任务: variant=${variantName.get()}, enable=$isEnabled, " +
+                "input=${src.name}, whitelist=${whitelist.size} 条"
+        )
+
+        val mappingText = StringBuilder()
+        mappingText.appendLine("# ResGuard mapping - mode=BUNDLE, variant=${variantName.get()}, enabled=$isEnabled")
+        mappingText.appendLine("# generated at ${System.currentTimeMillis()}")
+        mappingText.appendLine()
+
+        ResObfuscator.processZip(
+            mode = ResObfuscator.Mode.BUNDLE,
+            enabled = isEnabled,
+            verbose = verboseLog,
+            whiteList = whitelist,
+            input = src,
+            output = dst,
+            mappingSink = mappingText,
+            logger = logger
+        )
+
+        mappingOut.writeText(mappingText.toString(), Charsets.UTF_8)
+        logger.lifecycle("[ResGuard] Bundle 映射文件已输出: ${mappingOut.absolutePath}")
+    }
+}
