@@ -64,6 +64,14 @@ internal object ResObfuscator {
             Mode.APK -> "res/"
             Mode.BUNDLE -> "base/res/"
         }
+        logger.lifecycle(
+            "[ResGuard] 仅处理 $resPrefix 目录下的资源文件，其它条目（manifest/arsc/dex/assets/lib/META-INF 等）原样透传"
+        )
+        whiteList.filter { !it.startsWith(resPrefix) }.takeIf { it.isNotEmpty() }?.let { outOfScope ->
+            logger.info(
+                "[ResGuard] 注意：以下白名单项不在 $resPrefix 范围内，实际不会生效：$outOfScope"
+            )
+        }
 
         val originalEntries = mutableListOf<String>()
         ZipFile(input).use { zf ->

@@ -28,6 +28,13 @@ dependencies {
     compileOnly("com.android.tools.build:gradle:8.7.2")
     compileOnly("com.android.tools.build:gradle-api:8.7.2")
 
+    // AAB 资源索引表 resources.pb 的 protobuf 定义（com.android.aapt.Resources）
+    // 用于同步改写 FileReference.path，避免 bundletool 的 ResourceTableValidator 校验失败
+    implementation("com.android.tools.build:aapt2-proto:8.7.2-12006047")
+    // aapt2-proto 把 protobuf-java 声明成 runtime scope，这里必须显式加到编译 classpath；
+    // 并且锁死 3.x——protobuf-java 4.x 已移除 GeneratedMessageV3，而 aapt2 生成的类仍继承该基类。
+    implementation("com.google.protobuf:protobuf-java:3.25.5")
+
     implementation(kotlin("stdlib"))
 
     testImplementation("junit:junit:4.13.2")

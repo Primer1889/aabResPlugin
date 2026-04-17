@@ -105,29 +105,21 @@ class ResGuardPlugin : Plugin<Project> {
     companion object {
         private const val TASK_GROUP = "resGuard"
 
-        /** 默认白名单，防止破坏基础启动资源。 */
+        /**
+         * 默认白名单——仅限 res 目录（APK 内为 `res/`，AAB 内为 `base/res/`）。
+         *
+         * 插件在 [com.aabres.resguard.internal.ResObfuscator.processZip] 中对非 res 前缀的条目直接透传，
+         * 所以 AndroidManifest.xml、resources.arsc / resources.pb、classes*.dex、assets、lib、META-INF、
+         * kotlin 等都不会进入混淆流程，**不需要**写进白名单。
+         *
+         * 这里只保留 res 内真正需要保护的项：
+         * - 启动图标：部分厂商 ROM 会按 `ic_launcher` 名称查找，改名风险高。
+         */
         private val DEFAULT_WHITE_LIST: Set<String> = linkedSetOf(
-            "AndroidManifest.xml",
-            "resources.arsc",
-            "resources.pb",
-            "classes*.dex",
-            "META-INF/**",
-            "kotlin/**",
-            "kotlin-tooling-metadata.json",
-            "assets/**",
-            "lib/**",
             "res/mipmap*/ic_launcher*",
             "res/drawable*/ic_launcher*",
-            // AAB base 路径
-            "base/manifest/**",
-            "base/dex/**",
-            "base/root/**",
-            "base/assets/**",
-            "base/lib/**",
             "base/res/mipmap*/ic_launcher*",
-            "base/res/drawable*/ic_launcher*",
-            "BUNDLE-METADATA/**",
-            "META-INF/BNDLTOOL.**"
+            "base/res/drawable*/ic_launcher*"
         )
     }
 }

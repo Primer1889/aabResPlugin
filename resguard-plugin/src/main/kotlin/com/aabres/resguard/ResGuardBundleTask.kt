@@ -1,5 +1,6 @@
 package com.aabres.resguard
 
+import com.aabres.resguard.internal.AabResourceTableRewriter
 import com.aabres.resguard.internal.ResObfuscator
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.RegularFileProperty
@@ -74,7 +75,8 @@ abstract class ResGuardBundleTask : DefaultTask() {
             input = src,
             output = dst,
             mappingSink = mappingText,
-            logger = logger
+            logger = logger,
+            hook = AabResourceTableRewriter
         )
 
         mappingOut.writeText(mappingText.toString(), Charsets.UTF_8)

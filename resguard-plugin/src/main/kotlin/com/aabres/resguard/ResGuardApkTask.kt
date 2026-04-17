@@ -71,6 +71,12 @@ abstract class ResGuardApkTask : DefaultTask() {
             "[ResGuard] APK 任务: variant=${variantName.get()}, enable=$isEnabled, " +
                 "whitelist=${whitelist.size} 条"
         )
+        if (isEnabled) {
+            logger.warn(
+                "[ResGuard] 提示：APK 模式仅改写 ZIP 内的 res 文件路径，尚未同步更新 resources.arsc 中的 " +
+                    "字符串池引用。若最终产物以 APK 直装为主，推荐走 bundle 流程（AAB 已自动同步 resources.pb）。"
+            )
+        }
 
         val mappingText = StringBuilder()
         mappingText.appendLine("# ResGuard mapping - mode=APK, variant=${variantName.get()}, enabled=$isEnabled")

@@ -42,6 +42,7 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
+    compileOnly("com.android.tools.build:aapt2-proto:8.7.2-12006047")
 }
 
 // 资源混淆插件 DSL 配置
@@ -60,6 +61,14 @@ resGuard {
         "res/mipmap*/ic_launcher*",
         "res/drawable*/ic_launcher*",
         "base/res/mipmap*/ic_launcher*",
-        "base/res/drawable*/ic_launcher*"
+        "res/*/abc_*",
+        "res/*/btn_*",
+        "res/*/fragment_*",
+        "res/*/mtrl_*",
+        "res/*/m3_*",
+        "res/*/material_*",
+        "res/*/m3_*",
+        "res/*/m3_*",
+        "res/*/m3_*",
     )
 }
