@@ -16,8 +16,27 @@ android {
         versionName = "1.0"
     }
 
+    signingConfigs {
+        create("release") {
+            storeFile = rootProject.file("tmp/sign/primer.keystore")
+            storePassword = (project.findProperty("RELEASE_STORE_PASSWORD") as String?) ?: ""
+            keyAlias = (project.findProperty("RELEASE_KEY_ALIAS") as String?) ?: "primer"
+            keyPassword = (project.findProperty("RELEASE_KEY_PASSWORD") as String?) ?: ""
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = false
+            isShrinkResources = false
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
             isShrinkResources = false
             proguardFiles(
@@ -78,3 +97,5 @@ resGuard {
         "res/*/notification_",
     )
 }
+
+apply(from = "tools/aab-install.gradle.kts")
