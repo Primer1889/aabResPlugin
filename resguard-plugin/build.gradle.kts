@@ -6,7 +6,7 @@ plugins {
     id("com.vanniktech.maven.publish") version "0.34.0"
 }
 
-group = "com.aabres"
+group = "io.github.primer1889"
 version = "1.0.0"
 
 java {
@@ -39,7 +39,7 @@ dependencies {
 gradlePlugin {
     plugins {
         register("resGuardPlugin") {
-            id = "com.aabres.resguard"
+            id = "io.github.primer1889"
             implementationClass = "com.aabres.resguard.ResGuardPlugin"
             displayName = "Android Res Guard Plugin"
             description = "Android Gradle 资源混淆打包插件，支持 AGP 7+/8+ 的 APK 与 AAB 构建产物混淆。"

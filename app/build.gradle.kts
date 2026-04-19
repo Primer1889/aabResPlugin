@@ -1,7 +1,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
-    id("com.aabres.resguard")
+    id("io.github.primer1889")
 }
 
 android {

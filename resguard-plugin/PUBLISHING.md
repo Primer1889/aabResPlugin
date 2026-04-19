@@ -51,6 +51,6 @@
 
 ```kotlin
 plugins {
-    id("com.aabres.resguard") version "1.0.0"
+    id("io.github.primer1889") version "1.0.0"
 }
 ```
