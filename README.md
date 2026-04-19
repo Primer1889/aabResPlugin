@@ -114,7 +114,10 @@ app/build/outputs/resguard/<variantName>/bundle-mapping.txt
 示例：
 
 ```
+//apk 混淆白名单路径
 res/drawable*/ic_launcher*
+
+//aab 混淆白名单路径
 base/res/drawable*/ic_launcher*
 META-INF/**
 ```
