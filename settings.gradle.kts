@@ -1,5 +1,7 @@
 pluginManagement {
     repositories {
+        // 仅发布在 Maven Central 的插件（如 io.github.primer1889）必须先能解析到；勿把 gradlePluginPortal 放首位
+        mavenCentral()
         gradlePluginPortal()
         google {
             content {
@@ -8,10 +10,8 @@ pluginManagement {
                 includeGroupByRegex("androidx.*")
             }
         }
-        mavenCentral()
     }
-    // 将自定义资源混淆插件作为 composite build 引入
-    includeBuild("resguard-plugin")
+    // includeBuild("resguard-plugin") // 本地调试插件源码时取消本行注释
 }
 
 dependencyResolutionManagement {
