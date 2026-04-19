@@ -89,12 +89,12 @@ resGuard {
         "assets/**",
         "lib/**",
         "res/mipmap*/ic_launcher*",
-        "res/drawable*/ic_launcher*",
-        "base/res/mipmap*/ic_launcher*",
-        "base/res/drawable*/ic_launcher*"
+        "res/drawable*/ic_launcher*"
     )
 }
 ```
+
+（APK 与 AAB 共用一套 **`res/...`** 白名单规则即可；AAB 内实际路径为 `base/res/...`，插件会自动与 `res/...` 规则等价匹配，**不必**再写 `base/res/...` 重复项。）
 
 ---
 
@@ -149,7 +149,7 @@ app/build/outputs/resguard/<variantName>/bundle-mapping.txt
 | 字段 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
 | `enable` | `Boolean` | `true` | 是否启用资源混淆；`false` 时 Task 直通复制，不修改 ZIP |
-| `whiteList` | `Set<String>` | 内置启动图标等默认项 | Ant 风格 glob，命中即不参与混淆 |
+| `whiteList` | `Set<String>` | 内置启动图标等默认项 | Ant 风格 glob；**res 规则统一写 `res/...`**，AAB 内 `base/res/...` 会自动按同一规则匹配 |
 | `verbose` | `Boolean` | `false` | 是否在 Gradle 日志中打印每条映射 |
 
 白名单通配符：
@@ -158,14 +158,11 @@ app/build/outputs/resguard/<variantName>/bundle-mapping.txt
 - `*` 匹配任意数量字符（不含 `/`）
 - `**` 匹配任意层级目录
 
-示例：
+示例（APK / AAB 共用同一写法）：
 
 ```
-//apk 混淆白名单路径
 res/drawable*/ic_launcher*
-
-//aab 混淆白名单路径
-base/res/drawable*/ic_launcher*
+res/*/mtrl_*
 ```
 
 ## License

@@ -76,25 +76,8 @@ resGuard {
         "kotlin/**",
         "assets/**",
         "lib/**",
-        // aab 混淆白名单
-        "base/res/layout/mtrl_*",
-        // 启动图标相关保留，避免桌面图标丢失
-        "res/mipmap*/ic_launcher*",
-        "res/drawable*/ic_launcher*",
-        "base/res/mipmap*/ic_launcher*",
+        // APK 与 AAB 共用：只写 res/ 规则即可（AAB 内 base/res/... 会自动按同一规则匹配）
         "res/*/abc_*",
-        "res/*/btn_*",
-        "res/*/fragment_*",
-        "res/*/mtrl_*",
-        "res/*/m3_*",
-        "res/*/material_*",
-        "res/*/m3_*",
-        "res/*/m3_*",
-        "res/*/m3_*",
-        "res/*/ic_*",
-        "res/*/_*",
-        "res/*/$*",
-        "res/*/notification_",
     )
 }
 
