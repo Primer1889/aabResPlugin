@@ -16,7 +16,7 @@
 
 ```
 aabResPlugin/
-├── settings.gradle.kts              # 根工程（includeBuild 引入 resguard-plugin）
+├── settings.gradle.kts              # 根工程（插件可从 Maven Central 或 includeBuild 引入）
 ├── build.gradle.kts                 # 根构建脚本
 ├── gradle.properties
 ├── gradle/wrapper/...
@@ -39,26 +39,42 @@ aabResPlugin/
 
 ## 快速使用
 
-### 1. 在 `settings.gradle.kts` 中引入插件
+### 方式一：Maven Central 依赖（推荐）
+
+插件已发布至 **Maven Central**，坐标如下（Gradle 插件 DSL 会自动解析 marker 与实现 JAR，无需手写 `buildscript` classpath）：
+
+| 说明 | 值 |
+|---|---|
+| Gradle 插件 ID | `io.github.primer1889` |
+| 版本 | `1.0.0`（与发布版本一致） |
+| Maven 坐标（实现） | `io.github.primer1889:resguard-plugin:1.0.0` |
+| 插件 Marker（由 Gradle 解析） | `io.github.primer1889:io.github.primer1889.gradle.plugin:1.0.0` |
+
+**1. `settings.gradle.kts`：** 必须在 `pluginManagement.repositories` 中包含 **`mavenCentral()`**。本插件**未**发布到 Gradle Plugin Portal，若把 `gradlePluginPortal()` 放在 `mavenCentral()` 之前，可能导致解析失败；建议将 **`mavenCentral()` 放在首位**。
 
 ```kotlin
 pluginManagement {
     repositories {
-        gradlePluginPortal()
-        google()
         mavenCentral()
+        gradlePluginPortal()
+        google {
+            content {
+                includeGroupByRegex("com\\.android.*")
+                includeGroupByRegex("com\\.google.*")
+                includeGroupByRegex("androidx.*")
+            }
+        }
     }
-    includeBuild("resguard-plugin") // 以 composite build 方式引入
 }
 ```
 
-### 2. 在 app 模块 `build.gradle.kts` 中应用
+**2. app 模块 `build.gradle.kts`：** 应用插件并**写明版本**。
 
 ```kotlin
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
-    id("io.github.primer1889")
+    id("io.github.primer1889") version "1.0.0"
 }
 
 resGuard {
@@ -80,14 +96,45 @@ resGuard {
 }
 ```
 
-### 3. 构建
+---
+
+### 方式二：Composite build（本仓库 / 插件开发调试）
+
+克隆本仓库后，可用 `includeBuild` 直接依赖本地 `resguard-plugin` 源码，无需 Maven Central 版本号。
+
+**`settings.gradle.kts`：**
+
+```kotlin
+pluginManagement {
+    repositories {
+        mavenCentral()
+        gradlePluginPortal()
+        google()
+    }
+    includeBuild("resguard-plugin")
+}
+```
+
+**`app/build.gradle.kts`：** 使用与已发布插件相同的插件 ID；本地 composite 时版本号可省略或由 `resguard-plugin` 工程约定。
+
+```kotlin
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("io.github.primer1889") // version 可省略（随 includeBuild）
+}
+```
+
+---
+
+### 构建
 
 ```bash
 # 构建 APK（会自动执行 resGuardReleaseApk）
-./gradlew :app:assembleRelease
+app:resguard:resGuardReleaseApk
 
 # 构建 AAB（会自动执行 resGuardReleaseBundle）
-./gradlew :app:bundleRelease
+app:resguard:resGuardReleaseBundle
 ```
 
 构建完成后，映射文件输出到：
@@ -119,62 +166,7 @@ res/drawable*/ic_launcher*
 
 //aab 混淆白名单路径
 base/res/drawable*/ic_launcher*
-META-INF/**
 ```
-
-## 实现原理
-
-1. **AGP 变体 API**：插件通过 `ApplicationAndroidComponentsExtension.onVariants` 遍历每个
-   变体（debug / release / flavor 等），这是 AGP 7.0 起稳定的 API，AGP 8+ 继续沿用。
-2. **产物变换 (Artifact Transformation)**：
-   - `SingleArtifact.APK` (Directory) 由 `ResGuardApkTask` 通过
-     `wiredWithDirectories(...).toTransform(...)` 接入；
-   - `SingleArtifact.BUNDLE` (RegularFile) 由 `ResGuardBundleTask` 通过
-     `wiredWithFiles(...).toTransform(...)` 接入。
-3. **ZIP 重写**：`ResObfuscator` 使用 `java.util.zip` 原生能力，逐条读取 APK/AAB 条目，
-   对 `res/` (APK) 与 `base/res/` (AAB) 目录下的非白名单条目做短名映射，保持原压缩方式，
-   最后产出与原包结构一致的新 ZIP。
-4. **命名策略**：`NameGenerator` 按 `a, b, ..., z, aa, ab, ...` 顺序生成路径与文件名，
-   并排除 Windows 保留字与部分关键字。
-
-> **说明**：当前实现负责文件路径重写与映射输出。若需达到 AndResGuard 等级的完整混淆，
-> 需要同步更新 `resources.arsc` (APK) 或 `resources.pb` (AAB) 内的 `ResTable_entry`
-> 路径索引。`ResObfuscator.Hook` 已预留扩展点，可接入 AAPT2 proto / ARSC 解析器后
-> 补全该步骤。
-
-## 提供的任务
-
-应用插件后，每个变体会自动生成以下任务（以 release 为例）：
-
-| 任务 | 作用 |
-|---|---|
-| `resGuardReleaseApk` | 对 `SingleArtifact.APK` 做资源混淆 |
-| `resGuardReleaseBundle` | 对 `SingleArtifact.BUNDLE` 做资源混淆 |
-
-这些任务由 AGP 变体 API 自动串联到构建链中，**无需手动依赖**：执行 `assembleRelease`
-或 `bundleRelease` 时会自动运行。
-
-## 开发调试
-
-```bash
-# 仅构建插件
-./gradlew -p resguard-plugin build
-
-# 查看插件应用后 app 模块的任务
-./gradlew :app:tasks --group resGuard
-```
-
-## 首次运行须知：生成 Gradle Wrapper JAR
-
-为了保持仓库精简，仓库只提交了 `gradle-wrapper.properties`，没有提交 `gradle-wrapper.jar` 二进制文件。
-首次使用时请先用本地已安装的 Gradle 生成一次 wrapper（需要本机 Gradle >= 8.0）：
-
-```bash
-# 在工程根目录执行一次即可
-gradle wrapper --gradle-version 8.11.1 --distribution-type bin
-```
-
-之后就可以统一使用 `./gradlew`（Windows 下 `gradlew.bat`）命令，无需再依赖本地安装。
 
 ## License
 
