@@ -1,7 +1,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
-    id("io.github.primer1889") version "1.0.1"
+    id("io.github.primer1889") version "1.0.2"
 }
 
 android {
