@@ -77,7 +77,7 @@ resGuard {
         "assets/**",
         "lib/**",
         // APK 与 AAB 共用：只写 res/ 规则即可（AAB 内 base/res/... 会自动按同一规则匹配）
-        "res/*/abc_*",
+        "res/layout/abc_*",
     )
 }
 

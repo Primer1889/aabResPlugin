@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "io.github.primer1889"
-version = "1.0.1"
+version = "1.0.2"
 
 java {
     sourceCompatibility = JavaVersion.VERSION_17

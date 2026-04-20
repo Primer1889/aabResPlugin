@@ -7,11 +7,11 @@ Android Gradle 资源混淆打包插件，兼容 **AGP 7+ / AGP 8+**，
 
 插件已发布至 **Maven Central**，坐标如下：
 
-| 说明 | 值                                                               |
-|---|-----------------------------------------------------------------|
-| Gradle 插件 ID | `io.github.primer1889`                                          |
-| 版本 | `1.0.1`（当前最新版本）                                                |
-| Maven 坐标（实现） | `io.github.primer1889:resguard-plugin:1.0.1`                    |
+| 说明 | 值                                            |
+|---|----------------------------------------------|
+| Gradle 插件 ID | `io.github.primer1889`                       |
+| 版本 | `1.0.2`（当前最新版本）                              |
+| Maven 坐标（实现） | `io.github.primer1889:resguard-plugin:1.0.2` |
 
 **1. `settings.gradle.kts`：** 必须在 `pluginManagement.repositories` 中包含 **`mavenCentral()`**。本插件**未**发布到 Gradle Plugin Portal，若把 `gradlePluginPortal()` 放在 `mavenCentral()` 之前，可能导致解析失败；建议将 **`mavenCentral()` 放在首位**。
 
@@ -37,7 +37,7 @@ pluginManagement {
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
-    id("io.github.primer1889") version "1.0.1"
+    id("io.github.primer1889") version "1.0.2"
 }
 
 //插件配置
