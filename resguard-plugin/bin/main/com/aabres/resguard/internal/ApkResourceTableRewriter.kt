@@ -5,8 +5,12 @@ import org.gradle.api.logging.Logger
 /**
  * APK 专用的 [ResObfuscator.Hook]：
  *
- * ZIP 内部 `resources.arsc` 条目命中时，把全局值字符串池里与映射表匹配的路径替换为新路径，
- * 使 AssetManager 在运行时能按新路径读取文件型资源。
+ * ZIP 内部 `resources.arsc` 条目命中时，同步改写：
+ * - 全局值字符串池里被映射的**文件路径**；
+ * - 每个 `ResTable_package` 内 key 字符串池里，被引用了已改名路径的 entry 的 **Name**。
+ *
+ * 这保证 `aapt2 dump resources` 显示的 default 配置下的 Name 字段与 res 文件短名对齐，
+ * 同时不会触碰 string/color/dimen 等非文件型资源，避免 `Resources.getIdentifier()` 失效。
  */
 internal object ApkResourceTableRewriter : ResObfuscator.Hook {
     override fun rewriteEntry(
@@ -16,14 +20,15 @@ internal object ApkResourceTableRewriter : ResObfuscator.Hook {
         logger: Logger
     ): ByteArray? {
         if (entryName != "resources.arsc") return null
-        val rewritten = ArscRewriter.rewriteGlobalValuePool(rawBytes, mapping)
-        if (rewritten == null) {
+        val result = ArscRewriter.rewrite(rawBytes, mapping)
+        if (result == null) {
             logger.lifecycle("[ResGuard] resources.arsc: 未命中任何映射条目，跳过重写")
-        } else {
-            logger.lifecycle(
-                "[ResGuard] resources.arsc 重写完成：原大小=${rawBytes.size}B，新大小=${rewritten.size}B"
-            )
+            return null
         }
-        return rewritten
+        logger.lifecycle(
+            "[ResGuard] resources.arsc 重写完成：原大小=${rawBytes.size}B，新大小=${result.bytes.size}B，" +
+                "路径替换=${result.pathChanged}，Name 替换=${result.keyChanged}（共扫描 ${result.packagesProcessed} 个 package）"
+        )
+        return result.bytes
     }
 }

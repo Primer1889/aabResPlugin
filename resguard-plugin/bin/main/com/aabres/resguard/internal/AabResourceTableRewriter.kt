@@ -4,13 +4,17 @@ import com.android.aapt.Resources
 import org.gradle.api.logging.Logger
 
 /**
- * 把 AAB 内资源文件改名后，同步更新 base/resources.pb 里的 FileReference.path，
- * 防止 bundletool 的 `ResourceTableValidator` 抛出
- * "Module 'base' contains resource files that are not referenced from the resource table" 错误。
+ * 把 AAB 内资源文件改名后，同步更新 `base/resources.pb`：
  *
- * resources.pb 是 aapt2 生成的 protobuf 格式资源索引表（schema 为
- * [com.android.aapt.Resources.ResourceTable]），遍历路径：
- *   ResourceTable -> Package -> Type -> Entry -> ConfigValue -> Value -> Item.FileReference.path
+ * 1. 更新所有 FileReference.path → 新路径，防止 bundletool 的 `ResourceTableValidator` 抛
+ *    "Module 'base' contains resource files that are not referenced from the resource table"。
+ * 2. 对于"至少有一个 configValue 引用了已改名文件路径"的 Entry，重写其 `Entry.name`。
+ *    这样 bundletool 生成的 APK `resources.arsc` 中对应条目的 Name 字段也会是短名，
+ *    与文件路径保持一致。
+ *
+ * resources.pb 是 aapt2 生成的 protobuf 资源索引表
+ * （[com.android.aapt.Resources.ResourceTable]），遍历路径：
+ *   ResourceTable → Package → Type → Entry → ConfigValue → Value → Item.FileReference.path
  * Style / Array / Plural 里嵌套的 Item 也要一并扫描。
  */
 internal object AabResourceTableRewriter : ResObfuscator.Hook {
@@ -42,83 +46,122 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
         val table = Resources.ResourceTable.parseFrom(rawBytes)
         val builder = table.toBuilder()
 
-        var updated = 0
+        var pathUpdated = 0
+        var nameUpdated = 0
+
         for (pi in 0 until builder.packageCount) {
             val pkg = builder.getPackageBuilder(pi)
+            val nameGen = NameGenerator()
+            // 保留 package 中已有的 entry 名，避免生成冲突
+            val usedNames = HashSet<String>()
             for (ti in 0 until pkg.typeCount) {
                 val type = pkg.getTypeBuilder(ti)
                 for (ei in 0 until type.entryCount) {
                     val entry = type.getEntryBuilder(ei)
+                    usedNames.add(entry.name)
+                }
+            }
+
+            for (ti in 0 until pkg.typeCount) {
+                val type = pkg.getTypeBuilder(ti)
+                for (ei in 0 until type.entryCount) {
+                    val entry = type.getEntryBuilder(ei)
+
+                    var entryRefRenamed = false
                     for (ci in 0 until entry.configValueCount) {
                         val value = entry.getConfigValueBuilder(ci).valueBuilder
-                        updated += updateValue(value, strippedMapping)
+                        val (pathCount, touched) = updateValue(value, strippedMapping)
+                        pathUpdated += pathCount
+                        if (touched) entryRefRenamed = true
+                    }
+
+                    if (entryRefRenamed) {
+                        val oldName = entry.name
+                        var newName: String
+                        do {
+                            newName = nameGen.next()
+                        } while (newName in usedNames)
+                        usedNames.add(newName)
+                        usedNames.remove(oldName)
+                        entry.name = newName
+                        nameUpdated++
                     }
                 }
             }
         }
 
-        if (updated == 0) {
+        if (pathUpdated == 0 && nameUpdated == 0) {
             logger.lifecycle(
-                "[ResGuard] resources.pb 扫描完成，没有需要更新的 FileReference" +
-                    "（mapping=${strippedMapping.size} 条）"
+                "[ResGuard] resources.pb 扫描完成，无需更新（mapping=${strippedMapping.size} 条）"
             )
             return null
         }
         logger.lifecycle(
-            "[ResGuard] resources.pb 同步更新 $updated 个 FileReference 路径" +
+            "[ResGuard] resources.pb 同步更新：FileReference=$pathUpdated 个，Entry.name=$nameUpdated 个" +
                 "（mapping=${strippedMapping.size} 条）"
         )
         return builder.build().toByteArray()
     }
 
+    /**
+     * @return (更新的 FileReference 数, 该 Value 是否引用了已改名路径)
+     */
     private fun updateValue(
         valueBuilder: Resources.Value.Builder,
         mapping: Map<String, String>
-    ): Int {
+    ): Pair<Int, Boolean> {
         return when {
             valueBuilder.hasItem() -> updateItem(valueBuilder.itemBuilder, mapping)
             valueBuilder.hasCompoundValue() -> updateCompound(valueBuilder.compoundValueBuilder, mapping)
-            else -> 0
+            else -> 0 to false
         }
     }
 
+    /**
+     * @return (是否实际改写了 FileReference.path[0 或 1], 是否为"引用了 mapping 中路径"的 Item)
+     *  若 oldPath == newPath，视为"已经是新名"——仍判定为 touched=true，以便 Entry.name 对齐。
+     */
     private fun updateItem(
         itemBuilder: Resources.Item.Builder,
         mapping: Map<String, String>
-    ): Int {
-        if (!itemBuilder.hasFile()) return 0
+    ): Pair<Int, Boolean> {
+        if (!itemBuilder.hasFile()) return 0 to false
         val oldPath = itemBuilder.file.path
-        val newPath = mapping[oldPath] ?: return 0
-        if (oldPath == newPath) return 0
+        val newPath = mapping[oldPath] ?: return 0 to false
+        if (oldPath == newPath) return 0 to true
         itemBuilder.fileBuilder.path = newPath
-        return 1
+        return 1 to true
     }
 
     private fun updateCompound(
         cvBuilder: Resources.CompoundValue.Builder,
         mapping: Map<String, String>
-    ): Int {
+    ): Pair<Int, Boolean> {
         var count = 0
+        var touched = false
         when {
             cvBuilder.hasStyle() -> {
                 val sb = cvBuilder.styleBuilder
                 for (i in 0 until sb.entryCount) {
-                    count += updateItem(sb.getEntryBuilder(i).itemBuilder, mapping)
+                    val (c, t) = updateItem(sb.getEntryBuilder(i).itemBuilder, mapping)
+                    count += c; if (t) touched = true
                 }
             }
             cvBuilder.hasArray() -> {
                 val ab = cvBuilder.arrayBuilder
                 for (i in 0 until ab.elementCount) {
-                    count += updateItem(ab.getElementBuilder(i).itemBuilder, mapping)
+                    val (c, t) = updateItem(ab.getElementBuilder(i).itemBuilder, mapping)
+                    count += c; if (t) touched = true
                 }
             }
             cvBuilder.hasPlural() -> {
                 val pb = cvBuilder.pluralBuilder
                 for (i in 0 until pb.entryCount) {
-                    count += updateItem(pb.getEntryBuilder(i).itemBuilder, mapping)
+                    val (c, t) = updateItem(pb.getEntryBuilder(i).itemBuilder, mapping)
+                    count += c; if (t) touched = true
                 }
             }
         }
-        return count
+        return count to touched
     }
 }

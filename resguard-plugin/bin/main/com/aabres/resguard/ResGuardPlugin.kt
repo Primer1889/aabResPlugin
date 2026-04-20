@@ -128,7 +128,8 @@ class ResGuardPlugin : Plugin<Project> {
         private const val TASK_GROUP = "resGuard"
 
         /**
-         * 默认白名单——仅限 res 目录（APK 内为 `res/`，AAB 内为 `base/res/`）。
+         * 默认白名单——仅限 res 目录（APK 为 `res/`，AAB 为 `base/res/`）。
+         * 规则**统一写 `res/...`** 即可，AAB 路径会在 [com.aabres.resguard.internal.ResObfuscator] 中与 `base/res/...` 等价匹配。
          *
          * 插件在 [com.aabres.resguard.internal.ResObfuscator.processZip] 中对非 res 前缀的条目直接透传，
          * 所以 AndroidManifest.xml、resources.arsc / resources.pb、classes*.dex、assets、lib、META-INF、
@@ -139,9 +140,7 @@ class ResGuardPlugin : Plugin<Project> {
          */
         private val DEFAULT_WHITE_LIST: Set<String> = linkedSetOf(
             "res/mipmap*/ic_launcher*",
-            "res/drawable*/ic_launcher*",
-            "base/res/mipmap*/ic_launcher*",
-            "base/res/drawable*/ic_launcher*"
+            "res/drawable*/ic_launcher*"
         )
     }
 }

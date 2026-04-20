@@ -87,9 +87,9 @@ internal object ResObfuscator {
         logger.lifecycle(
             "[ResGuard] 仅处理 $resPrefix 目录下的资源文件，其它条目（manifest/arsc/dex/assets/lib/META-INF 等）原样透传"
         )
-        whiteList.filter { !it.startsWith(resPrefix) }.takeIf { it.isNotEmpty() }?.let { outOfScope ->
+        whiteList.filter { !isResWhitelistPatternInScope(it) }.takeIf { it.isNotEmpty() }?.let { outOfScope ->
             logger.info(
-                "[ResGuard] 注意：以下白名单项不在 $resPrefix 范围内，实际不会生效：$outOfScope"
+                "[ResGuard] 注意：以下白名单项不针对 res 路径匹配（仅写 res/ 或 base/res/ 的规则会参与 res 白名单）：$outOfScope"
             )
         }
 
@@ -114,7 +114,7 @@ internal object ResObfuscator {
             val normalized = name.replace('\\', '/')
             if (normalized.endsWith("/")) continue
             if (!normalized.startsWith(resPrefix)) continue
-            if (matcher.matches(normalized)) {
+            if (matchesResWhitelist(matcher, normalized, mode)) {
                 if (verbose) mappingSink.appendLine("$normalized -> SKIP:whitelist")
                 continue
             }
@@ -173,6 +173,32 @@ internal object ResObfuscator {
                 "重命名 ${pathMapping.size} 项, 目录 ${dirNameCache.size} 个, Hook 改写 $hookRewritten 个, " +
                 "输出大小=${output.length()}B"
         )
+    }
+
+    /**
+     * APK 路径为 `res/...`，AAB 为 `base/res/...`。白名单统一写 `res/...` 时，对 AAB 条目去掉 `base/` 再匹配；
+     * 仅写 `base/res/...` 时，对 APK 补上 `base/` 再匹配。
+     */
+    private fun matchesResWhitelist(matcher: GlobMatcher, path: String, mode: Mode): Boolean {
+        val n = path.replace('\\', '/')
+        if (matcher.matches(n)) return true
+        return when (mode) {
+            Mode.BUNDLE -> {
+                n.startsWith("base/res/") && matcher.matches(n.removePrefix("base/"))
+            }
+            Mode.APK -> {
+                n.startsWith("res/") && matcher.matches("base/$n")
+            }
+        }
+    }
+
+    /**
+     * 白名单是否可能命中「当前模式下的 res 条目」。
+     * 统一写法：只配 `res/...` 即可；AAB 下实际路径为 `base/res/...`，由 [matchesResWhitelist] 做等价匹配。
+     */
+    private fun isResWhitelistPatternInScope(pattern: String): Boolean {
+        val p = pattern.trim()
+        return p.startsWith("res/") || p.startsWith("base/res/")
     }
 
     /**

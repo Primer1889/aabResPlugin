@@ -4,103 +4,368 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * 重写 APK resources.arsc 的**全局值字符串池**中的文件路径。
+ * 重写 APK `resources.arsc` 的字符串池：
  *
- * 背景：resources.arsc 是 AAPT2 输出的二进制资源索引表（`com.android.internal.R.ResTable`
- * 格式，见 AOSP `frameworks/base/libs/androidfw/include/ResourceTypes.h`）。
- * 文件型资源（layout/drawable/xml/raw/font/color 等）在 arsc 中通过一个 TYPE_STRING 的
- * Res_value 指向**全局值字符串池**里的路径字符串。ZIP 内文件改名后必须同步改写该字符串池，
- * 否则运行时 AssetManager 仍按旧路径查找，抛 Resources.NotFoundException。
+ * 1. **全局值字符串池**（ResTable 后的第一个 RES_STRING_POOL_TYPE chunk）中的文件路径。
+ *    文件型资源（layout/drawable/...）在 arsc 中通过 Res_value(dataType=TYPE_STRING) 指向该池
+ *    中的路径字符串；ZIP 内文件改名后必须同步改写，否则运行时 AssetManager 会按旧路径查找失败。
  *
- * 本实现：
- * 1. 只改动"首个 RES_STRING_POOL_TYPE chunk"（即全局值池）；type / key 字符串池与所有
- *    TYPE/TYPE_SPEC chunk 全部原样透传，避免触碰 ResTable_entry 结构。
- * 2. 同时支持 UTF-8 / UTF-16 两种编码（由 chunk flags 的 UTF8_FLAG 控制）。
- * 3. 修正最外层 ResTable 的 size 字段以反映字符串池尺寸变化。
+ * 2. **每个 `ResTable_package` 内的 key 字符串池**（资源条目名 "Name"，如 `ic_launcher`）。
+ *    只有 **引用了已改名文件路径** 的 entry 对应的 key 才会被重命名，避免误伤
+ *    strings/colors/dimens/ids 等非文件型资源（它们在运行时可能被
+ *    `Resources.getIdentifier(name,type,pkg)` 按名查找）。
  *
  * 参考：
- * - AOSP `ResourceTypes.h` 中 `ResStringPool_header`
+ * - AOSP `frameworks/base/libs/androidfw/include/ResourceTypes.h`
+ *   （`ResStringPool_header`, `ResTable_header`, `ResTable_package`, `ResTable_type`,
+ *    `ResTable_entry`, `Res_value`）
  * - AndResGuard `ARSCDecoder`
  */
 internal object ArscRewriter {
 
-    private const val RES_TABLE_TYPE = 0x0002
+    // --- Chunk type ---
     private const val RES_STRING_POOL_TYPE = 0x0001
+    private const val RES_TABLE_TYPE = 0x0002
+    private const val RES_TABLE_PACKAGE_TYPE = 0x0200
+    private const val RES_TABLE_TYPE_TYPE = 0x0201
 
-    /** ResStringPool_header.flags 里标记 UTF-8 编码的位。 */
+    /** ResStringPool_header.flags: UTF-8 编码位。 */
     private const val UTF8_FLAG = 1 shl 8
 
-    /**
-     * @return 修改后的 arsc 字节；若字符串池中没有任何匹配项或格式异常则返回 null，由调用方直接透传。
-     */
-    fun rewriteGlobalValuePool(arsc: ByteArray, mapping: Map<String, String>): ByteArray? {
-        if (arsc.size < 12 || mapping.isEmpty()) return null
+    /** Res_value.dataType: TYPE_STRING（指向全局值池）。 */
+    private const val TYPE_STRING = 0x03
 
+    /** ResTable_type.flags */
+    private const val TYPE_FLAG_SPARSE = 0x01
+    private const val TYPE_FLAG_OFFSET16 = 0x02
+
+    /** ResTable_entry.flags */
+    private const val ENTRY_FLAG_COMPLEX = 0x0001
+    private const val ENTRY_FLAG_COMPACT = 0x0008
+
+    private const val NO_ENTRY_U32 = -1 // 0xFFFFFFFF
+    private const val NO_ENTRY_U16 = 0xFFFF
+
+    /** ResTable_package 标准头大小（AAPT2 输出）。 */
+    private const val PKG_HEADER_SIZE_MIN = 288
+
+    data class Result(
+        val bytes: ByteArray,
+        val pathChanged: Int,
+        val keyChanged: Int,
+        val packagesProcessed: Int
+    )
+
+    /**
+     * 同时重写全局值池中的文件路径以及每个 package 中被引用了已改名路径的 entry 的 Name。
+     *
+     * @return 若未发生任何改动或格式异常则返回 null（调用方直接透传原字节）。
+     */
+    fun rewrite(arsc: ByteArray, pathMapping: Map<String, String>): Result? {
+        if (arsc.size < 12 || pathMapping.isEmpty()) return null
         val buf = ByteBuffer.wrap(arsc).order(ByteOrder.LITTLE_ENDIAN)
 
-        val tableType = buf.getShort(0).toInt() and 0xFFFF
-        if (tableType != RES_TABLE_TYPE) return null
+        if ((buf.getShort(0).toInt() and 0xFFFF) != RES_TABLE_TYPE) return null
         val tableHeaderSize = buf.getShort(2).toInt() and 0xFFFF
+        val tableSize = buf.getInt(4)
+        if (tableSize <= 0 || tableSize > arsc.size) return null
 
-        val spStart = tableHeaderSize
-        if (arsc.size < spStart + 28) return null
-        val spType = buf.getShort(spStart).toInt() and 0xFFFF
-        if (spType != RES_STRING_POOL_TYPE) return null
-        val spHeaderSize = buf.getShort(spStart + 2).toInt() and 0xFFFF
-        val spSize = buf.getInt(spStart + 4)
-        val stringCount = buf.getInt(spStart + 8)
-        val styleCount = buf.getInt(spStart + 12)
-        val flags = buf.getInt(spStart + 16)
-        val stringsStart = buf.getInt(spStart + 20)
-        val stylesStart = buf.getInt(spStart + 24)
-        val isUtf8 = (flags and UTF8_FLAG) != 0
+        // 1) 全局值池
+        val gStart = tableHeaderSize
+        val gPool = parseStringPool(arsc, gStart) ?: return null
 
-        if (stringCount <= 0) return null
-
-        val offsets = IntArray(stringCount) { i -> buf.getInt(spStart + spHeaderSize + i * 4) }
-        val strings = Array(stringCount) { i ->
-            readString(arsc, spStart + stringsStart + offsets[i], isUtf8)
+        var pathChanged = 0
+        val newValueStrings = gPool.strings.map { s ->
+            val r = pathMapping[s]
+            if (r != null && r != s) {
+                pathChanged++
+                r
+            } else s
+        }
+        val newGlobalPoolBytes = if (pathChanged > 0) {
+            buildStringPool(
+                newValueStrings,
+                gPool.styleOffsetsBytes,
+                gPool.styleDataBytes,
+                gPool.flags,
+                gPool.isUtf8,
+                gPool.styleCount
+            )
+        } else {
+            arsc.copyOfRange(gStart, gStart + gPool.chunkSize)
         }
 
-        var changed = 0
-        val newStrings = Array(stringCount) { i ->
-            val src = strings[i]
-            val dst = mapping[src]
-            if (dst != null && dst != src) {
-                changed++
-                dst
-            } else src
+        // 2) 遍历 ResTable 剩余 chunks，对 ResTable_package 做 key 池重写
+        val resultChunks = mutableListOf<ByteArray>()
+        var keyChanged = 0
+        var packagesProcessed = 0
+        var pos = gStart + gPool.chunkSize
+        while (pos < tableSize) {
+            if (pos + 8 > arsc.size) break
+            val cType = buf.getShort(pos).toInt() and 0xFFFF
+            val cSize = buf.getInt(pos + 4)
+            if (cSize <= 0 || pos + cSize > tableSize) break
+
+            if (cType == RES_TABLE_PACKAGE_TYPE) {
+                packagesProcessed++
+                val (pkgBytes, changed) = rewritePackage(
+                    arsc, pos, cSize,
+                    gPool.strings, pathMapping
+                )
+                resultChunks += pkgBytes
+                keyChanged += changed
+            } else {
+                resultChunks += arsc.copyOfRange(pos, pos + cSize)
+            }
+            pos += cSize
         }
-        if (changed == 0) return null
 
-        // 保留样式段原样（样式偏移数组 + 样式数据），文件路径改名不会影响 StyledString
-        val styleOffsetsStart = spStart + spHeaderSize + stringCount * 4
-        val styleOffsetsBytes = if (styleCount > 0) {
-            arsc.copyOfRange(styleOffsetsStart, styleOffsetsStart + styleCount * 4)
-        } else ByteArray(0)
-        val styleDataBytes = if (styleCount > 0 && stylesStart > 0) {
-            arsc.copyOfRange(spStart + stylesStart, spStart + spSize)
-        } else ByteArray(0)
+        if (pathChanged == 0 && keyChanged == 0) return null
 
-        val newSpBytes = buildStringPool(
-            newStrings.toList(),
-            styleOffsetsBytes,
-            styleDataBytes,
-            flags,
-            isUtf8,
-            styleCount
-        )
-
-        val restStart = spStart + spSize
-        val tail = arsc.copyOfRange(restStart, arsc.size)
-
-        val newSize = tableHeaderSize + newSpBytes.size + tail.size
+        // 3) 拼装并修正 ResTable total size
+        val newSize = tableHeaderSize + newGlobalPoolBytes.size + resultChunks.sumOf { it.size }
         val out = ByteArray(newSize)
         System.arraycopy(arsc, 0, out, 0, tableHeaderSize)
         ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN).putInt(4, newSize)
-        System.arraycopy(newSpBytes, 0, out, tableHeaderSize, newSpBytes.size)
-        System.arraycopy(tail, 0, out, tableHeaderSize + newSpBytes.size, tail.size)
-        return out
+        var off = tableHeaderSize
+        System.arraycopy(newGlobalPoolBytes, 0, out, off, newGlobalPoolBytes.size)
+        off += newGlobalPoolBytes.size
+        for (c in resultChunks) {
+            System.arraycopy(c, 0, out, off, c.size)
+            off += c.size
+        }
+        return Result(out, pathChanged, keyChanged, packagesProcessed)
+    }
+
+    /**
+     * 重写单个 ResTable_package chunk：保留 type 字符串池原样，仅替换 key 字符串池中
+     * 被"引用了已改名文件路径"的 entry 对应的字符串。
+     *
+     * @return 新的 package chunk 字节 和 被重命名的 key 数。
+     */
+    private fun rewritePackage(
+        arsc: ByteArray,
+        pkgStart: Int,
+        pkgSize: Int,
+        valuePoolStrings: List<String>,
+        pathMapping: Map<String, String>
+    ): Pair<ByteArray, Int> {
+        val buf = ByteBuffer.wrap(arsc).order(ByteOrder.LITTLE_ENDIAN)
+        val pkgHeaderSize = buf.getShort(pkgStart + 2).toInt() and 0xFFFF
+
+        // 常见 AAPT2 输出 header = 288 字节；更小的不解析 key 池
+        if (pkgHeaderSize < PKG_HEADER_SIZE_MIN) {
+            return arsc.copyOfRange(pkgStart, pkgStart + pkgSize) to 0
+        }
+
+        val typeStringsOff = buf.getInt(pkgStart + 268)
+        val keyStringsOff = buf.getInt(pkgStart + 276)
+        if (typeStringsOff <= 0 || keyStringsOff <= 0 ||
+            typeStringsOff >= pkgSize || keyStringsOff >= pkgSize ||
+            keyStringsOff <= typeStringsOff
+        ) {
+            return arsc.copyOfRange(pkgStart, pkgStart + pkgSize) to 0
+        }
+
+        val typePool = parseStringPool(arsc, pkgStart + typeStringsOff)
+            ?: return arsc.copyOfRange(pkgStart, pkgStart + pkgSize) to 0
+        val keyPool = parseStringPool(arsc, pkgStart + keyStringsOff)
+            ?: return arsc.copyOfRange(pkgStart, pkgStart + pkgSize) to 0
+
+        // 后续 chunks（typeSpec / type / overlayable / library / staged-alias 等）起点
+        val restStart = pkgStart + keyStringsOff + keyPool.chunkSize
+        val restEnd = pkgStart + pkgSize
+
+        // 收集需要改名的 key index（引用了已改名路径的 entry）
+        val keysToRename = HashSet<Int>()
+        var p = restStart
+        while (p + 8 <= restEnd) {
+            val cType = buf.getShort(p).toInt() and 0xFFFF
+            val cSize = buf.getInt(p + 4)
+            if (cSize <= 0 || p + cSize > restEnd) break
+            if (cType == RES_TABLE_TYPE_TYPE) {
+                collectKeysFromType(
+                    arsc, p, cSize, valuePoolStrings, pathMapping, keysToRename
+                )
+            }
+            p += cSize
+        }
+
+        if (keysToRename.isEmpty()) {
+            return arsc.copyOfRange(pkgStart, pkgStart + pkgSize) to 0
+        }
+
+        // 生成新 key 列表：保留原有顺序（index 不变），只替换指定 index 的字符串。
+        val nameGen = NameGenerator()
+        val usedNames = HashSet<String>().apply { addAll(keyPool.strings) }
+        val newKeyStrings = keyPool.strings.toMutableList()
+        var changed = 0
+        for (idx in keysToRename) {
+            if (idx < 0 || idx >= newKeyStrings.size) continue
+            val oldName = newKeyStrings[idx]
+            var newName: String
+            do {
+                newName = nameGen.next()
+            } while (newName in usedNames)
+            usedNames.add(newName)
+            usedNames.remove(oldName)
+            newKeyStrings[idx] = newName
+            changed++
+        }
+
+        if (changed == 0) return arsc.copyOfRange(pkgStart, pkgStart + pkgSize) to 0
+
+        val newKeyPoolBytes = buildStringPool(
+            newKeyStrings,
+            keyPool.styleOffsetsBytes,
+            keyPool.styleDataBytes,
+            keyPool.flags,
+            keyPool.isUtf8,
+            keyPool.styleCount
+        )
+
+        val typeStrBytes = arsc.copyOfRange(
+            pkgStart + typeStringsOff,
+            pkgStart + typeStringsOff + typePool.chunkSize
+        )
+        val restBytes = arsc.copyOfRange(restStart, restEnd)
+
+        val newPkgSize = pkgHeaderSize + typeStrBytes.size + newKeyPoolBytes.size + restBytes.size
+        val newPkg = ByteArray(newPkgSize)
+        // 复制 header 并修正 size/偏移字段
+        System.arraycopy(arsc, pkgStart, newPkg, 0, pkgHeaderSize)
+        ByteBuffer.wrap(newPkg).order(ByteOrder.LITTLE_ENDIAN).apply {
+            putInt(4, newPkgSize)
+            putInt(268, pkgHeaderSize)                              // typeStrings
+            putInt(276, pkgHeaderSize + typeStrBytes.size)          // keyStrings
+        }
+
+        var off = pkgHeaderSize
+        System.arraycopy(typeStrBytes, 0, newPkg, off, typeStrBytes.size); off += typeStrBytes.size
+        System.arraycopy(newKeyPoolBytes, 0, newPkg, off, newKeyPoolBytes.size); off += newKeyPoolBytes.size
+        System.arraycopy(restBytes, 0, newPkg, off, restBytes.size)
+
+        return newPkg to changed
+    }
+
+    /**
+     * 扫描一个 ResTable_type chunk，挑出 Res_value.dataType==TYPE_STRING 且指向的全局值池
+     * 字符串在 [pathMapping] 中被改名了的 simple entry，把它们的 key index 塞入 [out]。
+     *
+     * 对于 complex / compact 格式的 entry 暂不处理（保守策略）。
+     */
+    private fun collectKeysFromType(
+        arsc: ByteArray,
+        chunkStart: Int,
+        chunkSize: Int,
+        valuePoolStrings: List<String>,
+        pathMapping: Map<String, String>,
+        out: HashSet<Int>
+    ) {
+        val buf = ByteBuffer.wrap(arsc).order(ByteOrder.LITTLE_ENDIAN)
+        val chunkHeaderSize = buf.getShort(chunkStart + 2).toInt() and 0xFFFF
+        val flags = buf.get(chunkStart + 9).toInt() and 0xFF
+        val entryCount = buf.getInt(chunkStart + 12)
+        val entriesStart = buf.getInt(chunkStart + 16)
+        if (entryCount <= 0 || entriesStart <= 0 || entriesStart > chunkSize) return
+
+        val sparse = (flags and TYPE_FLAG_SPARSE) != 0
+        val offset16 = (flags and TYPE_FLAG_OFFSET16) != 0
+
+        val offsetsStart = chunkStart + chunkHeaderSize
+        val offsets = IntArray(entryCount)
+        when {
+            sparse -> {
+                // 稀疏模式: 每条记录为 (u16 idx, u16 offset/4)，entryCount 即稀疏记录数
+                for (i in 0 until entryCount) {
+                    val off = (buf.getShort(offsetsStart + i * 4 + 2).toInt() and 0xFFFF) * 4
+                    offsets[i] = off
+                }
+            }
+            offset16 -> {
+                for (i in 0 until entryCount) {
+                    val v = buf.getShort(offsetsStart + i * 2).toInt() and 0xFFFF
+                    offsets[i] = if (v == NO_ENTRY_U16) NO_ENTRY_U32 else v * 4
+                }
+            }
+            else -> {
+                for (i in 0 until entryCount) {
+                    offsets[i] = buf.getInt(offsetsStart + i * 4)
+                }
+            }
+        }
+
+        for (off in offsets) {
+            if (off == NO_ENTRY_U32) continue
+            val entryPos = chunkStart + entriesStart + off
+            if (entryPos + 8 > chunkStart + chunkSize) continue
+
+            val entrySize = buf.getShort(entryPos).toInt() and 0xFFFF
+            val entryFlags = buf.getShort(entryPos + 2).toInt() and 0xFFFF
+            if ((entryFlags and ENTRY_FLAG_COMPACT) != 0) continue
+            if ((entryFlags and ENTRY_FLAG_COMPLEX) != 0) continue
+
+            val key = buf.getInt(entryPos + 4)
+            // Res_value 紧跟在 ResTable_entry 之后
+            val valPos = entryPos + entrySize
+            if (valPos + 8 > chunkStart + chunkSize) continue
+            val valType = buf.get(valPos + 3).toInt() and 0xFF
+            if (valType != TYPE_STRING) continue
+
+            val data = buf.getInt(valPos + 4)
+            if (data < 0 || data >= valuePoolStrings.size) continue
+            val s = valuePoolStrings[data]
+            val mapped = pathMapping[s]
+            if (mapped != null && mapped != s) out.add(key)
+        }
+    }
+
+    // ---------- StringPool 解析 / 构造 ----------
+
+    private data class StringPoolData(
+        val chunkSize: Int,
+        val stringCount: Int,
+        val styleCount: Int,
+        val flags: Int,
+        val isUtf8: Boolean,
+        val strings: List<String>,
+        val styleOffsetsBytes: ByteArray,
+        val styleDataBytes: ByteArray
+    )
+
+    private fun parseStringPool(arsc: ByteArray, start: Int): StringPoolData? {
+        if (start < 0 || arsc.size < start + 28) return null
+        val buf = ByteBuffer.wrap(arsc).order(ByteOrder.LITTLE_ENDIAN)
+        val t = buf.getShort(start).toInt() and 0xFFFF
+        if (t != RES_STRING_POOL_TYPE) return null
+        val headerSize = buf.getShort(start + 2).toInt() and 0xFFFF
+        val chunkSize = buf.getInt(start + 4)
+        val stringCount = buf.getInt(start + 8)
+        val styleCount = buf.getInt(start + 12)
+        val flags = buf.getInt(start + 16)
+        val stringsStart = buf.getInt(start + 20)
+        val stylesStart = buf.getInt(start + 24)
+        if (chunkSize <= 0 || start + chunkSize > arsc.size) return null
+        if (stringCount < 0 || styleCount < 0) return null
+
+        val isUtf8 = (flags and UTF8_FLAG) != 0
+        val offsets = IntArray(stringCount) { i -> buf.getInt(start + headerSize + i * 4) }
+        val strings = List(stringCount) { i ->
+            readString(arsc, start + stringsStart + offsets[i], isUtf8)
+        }
+
+        val styleOffsetsStart = start + headerSize + stringCount * 4
+        val styleOffsetsBytes = if (styleCount > 0)
+            arsc.copyOfRange(styleOffsetsStart, styleOffsetsStart + styleCount * 4)
+        else ByteArray(0)
+        val styleDataBytes = if (styleCount > 0 && stylesStart > 0)
+            arsc.copyOfRange(start + stylesStart, start + chunkSize)
+        else ByteArray(0)
+
+        return StringPoolData(
+            chunkSize, stringCount, styleCount, flags, isUtf8,
+            strings, styleOffsetsBytes, styleDataBytes
+        )
     }
 
     private fun readString(src: ByteArray, start: Int, isUtf8: Boolean): String {
