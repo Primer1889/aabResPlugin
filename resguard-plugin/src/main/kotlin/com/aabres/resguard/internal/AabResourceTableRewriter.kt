@@ -8,9 +8,10 @@ import org.gradle.api.logging.Logger
  *
  * 1. 更新所有 FileReference.path → 新路径，防止 bundletool 的 `ResourceTableValidator` 抛
  *    "Module 'base' contains resource files that are not referenced from the resource table"。
- * 2. 对于"至少有一个 configValue 引用了已改名文件路径"的 Entry，重写其 `Entry.name`。
- *    这样 bundletool 生成的 APK `resources.arsc` 中对应条目的 Name 字段也会是短名，
- *    与文件路径保持一致。
+ * 2. 重写 `Entry.name`：
+ *    - 至少有一个 configValue 引用了已改名文件路径的 Entry（文件型资源）；
+ *    - `Type.name == "style"` 下的全部 Entry（values 内联 style，无 FileReference）。
+ *    bundletool 生成的 APK `resources.arsc` 中 Name 字段会与短名对齐。
  *
  * resources.pb 是 aapt2 生成的 protobuf 资源索引表
  * （[com.android.aapt.Resources.ResourceTable]），遍历路径：
@@ -22,32 +23,28 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
     /** resources.pb 里的 path 不含模块名前缀（例如 "res/layout/activity_main.xml"）。 */
     private const val MODULE_PREFIX = "base/"
 
+    private const val STYLE_TYPE_NAME = "style"
+
     override fun rewriteEntry(
         entryName: String,
         rawBytes: ByteArray,
         mapping: Map<String, String>,
+        mappingSink: StringBuilder,
         logger: Logger
     ): ByteArray? {
         if (entryName != "base/resources.pb") return null
-        if (mapping.isEmpty()) {
-            logger.lifecycle("[ResGuard] resources.pb: mapping 为空，跳过")
-            return null
-        }
 
         val strippedMapping: Map<String, String> = mapping
             .filterKeys { it.startsWith(MODULE_PREFIX) }
-            .mapKeys { it.key.removePrefix(MODULE_PREFIX) }
-            .mapValues { it.value.removePrefix(MODULE_PREFIX) }
-        if (strippedMapping.isEmpty()) {
-            logger.lifecycle("[ResGuard] resources.pb: 没有 $MODULE_PREFIX 前缀的映射，跳过")
-            return null
-        }
+            .mapKeys { (k, _) -> k.removePrefix(MODULE_PREFIX) }
+            .mapValues { (_, v) -> v.removePrefix(MODULE_PREFIX) }
 
         val table = Resources.ResourceTable.parseFrom(rawBytes)
         val builder = table.toBuilder()
 
         var pathUpdated = 0
         var nameUpdated = 0
+        val nameMapping = LinkedHashMap<String, String>()
 
         for (pi in 0 until builder.packageCount) {
             val pkg = builder.getPackageBuilder(pi)
@@ -64,6 +61,7 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
 
             for (ti in 0 until pkg.typeCount) {
                 val type = pkg.getTypeBuilder(ti)
+                val obfuscateStyleEntries = type.name == STYLE_TYPE_NAME
                 for (ei in 0 until type.entryCount) {
                     val entry = type.getEntryBuilder(ei)
 
@@ -75,7 +73,7 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
                         if (touched) entryRefRenamed = true
                     }
 
-                    if (entryRefRenamed) {
+                    if (entryRefRenamed || obfuscateStyleEntries) {
                         val oldName = entry.name
                         var newName: String
                         do {
@@ -84,6 +82,10 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
                         usedNames.add(newName)
                         usedNames.remove(oldName)
                         entry.name = newName
+                        if (oldName != newName) {
+                            val typeLabel = type.name
+                            nameMapping["$typeLabel/$oldName"] = "$typeLabel/$newName"
+                        }
                         nameUpdated++
                     }
                 }
@@ -96,6 +98,7 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
             )
             return null
         }
+        appendResourceNameMappings(mappingSink, nameMapping)
         logger.lifecycle(
             "[ResGuard] resources.pb 同步更新：FileReference=$pathUpdated 个，Entry.name=$nameUpdated 个" +
                 "（mapping=${strippedMapping.size} 条）"

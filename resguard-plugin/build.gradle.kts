@@ -34,6 +34,7 @@ dependencies {
     implementation(kotlin("stdlib"))
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.gradle:gradle-api:8.7.2")
 }
 
 gradlePlugin {

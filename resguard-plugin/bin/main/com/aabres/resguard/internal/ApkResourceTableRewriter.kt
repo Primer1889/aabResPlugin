@@ -9,14 +9,16 @@ import org.gradle.api.logging.Logger
  * - 全局值字符串池里被映射的**文件路径**；
  * - 每个 `ResTable_package` 内 key 字符串池里，被引用了已改名路径的 entry 的 **Name**。
  *
- * 这保证 `aapt2 dump resources` 显示的 default 配置下的 Name 字段与 res 文件短名对齐，
- * 同时不会触碰 string/color/dimen 等非文件型资源，避免 `Resources.getIdentifier()` 失效。
+ * 这保证 `aapt2 dump resources` 显示的 default 配置下的 Name 字段与 res 文件短名对齐；
+ * 另对 `style` 类型条目统一短名化（values 内联定义，无独立文件路径）。
+ * 其它 string/color/dimen 等非文件型资源仍保持原名，避免 `Resources.getIdentifier()` 失效。
  */
 internal object ApkResourceTableRewriter : ResObfuscator.Hook {
     override fun rewriteEntry(
         entryName: String,
         rawBytes: ByteArray,
         mapping: Map<String, String>,
+        mappingSink: StringBuilder,
         logger: Logger
     ): ByteArray? {
         if (entryName != "resources.arsc") return null
@@ -25,6 +27,7 @@ internal object ApkResourceTableRewriter : ResObfuscator.Hook {
             logger.lifecycle("[ResGuard] resources.arsc: 未命中任何映射条目，跳过重写")
             return null
         }
+        appendResourceNameMappings(mappingSink, result.nameMapping)
         logger.lifecycle(
             "[ResGuard] resources.arsc 重写完成：原大小=${rawBytes.size}B，新大小=${result.bytes.size}B，" +
                 "路径替换=${result.pathChanged}，Name 替换=${result.keyChanged}（共扫描 ${result.packagesProcessed} 个 package）"
