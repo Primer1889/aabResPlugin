@@ -21,15 +21,31 @@ internal object ApkResourceTableRewriter : ResObfuscator.Hook {
         mappingSink: StringBuilder,
         logger: Logger
     ): ByteArray? {
-        if (entryName != "resources.arsc") return null
-        val result = ArscRewriter.rewrite(rawBytes, mapping)
+        if (!BundlePathMapping.isResourcesArsc(entryName)) return null
+        return rewriteResourcesArsc(entryName, rawBytes, mapping, mappingSink, logger)
+    }
+
+    /**
+     * @param tableEntryPath ZIP 内路径，如 `resources.arsc` 或 `base/resources.arsc`
+     */
+    fun rewriteResourcesArsc(
+        tableEntryPath: String,
+        rawBytes: ByteArray,
+        mapping: Map<String, String>,
+        mappingSink: StringBuilder,
+        logger: Logger,
+        nameMappingOut: MutableMap<String, String>? = null
+    ): ByteArray? {
+        val arscMapping = BundlePathMapping.stripForResourceTable(mapping, tableEntryPath)
+        val result = ArscRewriter.rewrite(rawBytes, arscMapping)
         if (result == null) {
-            logger.lifecycle("[ResGuard] resources.arsc: 未命中任何映射条目，跳过重写")
+            logger.lifecycle("[ResGuard] $tableEntryPath: 未命中任何映射条目，跳过重写")
             return null
         }
+        nameMappingOut?.putAll(result.nameMapping)
         appendResourceNameMappings(mappingSink, result.nameMapping)
         logger.lifecycle(
-            "[ResGuard] resources.arsc 重写完成：原大小=${rawBytes.size}B，新大小=${result.bytes.size}B，" +
+            "[ResGuard] $tableEntryPath 重写完成：原大小=${rawBytes.size}B，新大小=${result.bytes.size}B，" +
                 "路径替换=${result.pathChanged}，Name 替换=${result.keyChanged}（共扫描 ${result.packagesProcessed} 个 package）"
         )
         return result.bytes

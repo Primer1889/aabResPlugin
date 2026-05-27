@@ -113,7 +113,7 @@ internal object ResObfuscator {
         val usedNewNames = HashSet<String>()
 
         for (name in originalEntries) {
-            val normalized = name.replace('\\', '/')
+            val normalized = normalizeZipEntryName(name)
             if (normalized.endsWith("/")) continue
             if (!normalized.startsWith(resPrefix)) continue
             if (matchesResWhitelist(matcher, normalized, mode)) {
@@ -141,21 +141,47 @@ internal object ResObfuscator {
             pathMapping[normalized] = "$resPrefix$newTypeDir/$newFile"
         }
 
-        var hookRewritten = 0
+        val nameMapping = LinkedHashMap<String, String>()
+        val tablePayloadOverrides = HashMap<String, ByteArray>()
+        preRewriteResourceTables(input, pathMapping, mappingSink, logger, nameMapping, tablePayloadOverrides)
+
+        var hookRewritten = tablePayloadOverrides.size
+        var resourceTableRewritten = tablePayloadOverrides.size
+        var xmlRewritten = 0
+        val outputFile = resolveOutputFile(input, output)
         ZipFile(input).use { zf ->
-            ZipOutputStream(BufferedOutputStream(FileOutputStream(output))).use { zos ->
+            ZipOutputStream(BufferedOutputStream(FileOutputStream(outputFile))).use { zos ->
                 zos.setLevel(Deflater.DEFAULT_COMPRESSION)
                 val iter = zf.entries()
                 while (iter.hasMoreElements()) {
                     val entry = iter.nextElement()
-                    val oldName = entry.name.replace('\\', '/')
+                    val oldName = normalizeZipEntryName(entry.name)
                     val newName = pathMapping[oldName] ?: oldName
 
                     val raw = if (entry.isDirectory) ByteArray(0)
                     else zf.getInputStream(entry).use { stream -> stream.readBytes() }
-                    val rewritten = hook.rewriteEntry(newName, raw, pathMapping, mappingSink, logger)
-                    val payload = rewritten ?: raw
-                    if (rewritten != null) hookRewritten++
+
+                    var payload = tablePayloadOverrides[oldName] ?: raw
+                    if (payload === raw) {
+                        val rewritten = hook.rewriteEntry(oldName, raw, pathMapping, mappingSink, logger)
+                        if (rewritten != null) {
+                            payload = rewritten
+                            hookRewritten++
+                            if (BundlePathMapping.isResourcesPb(oldName) ||
+                                BundlePathMapping.isResourcesArsc(oldName)
+                            ) {
+                                resourceTableRewritten++
+                            }
+                        }
+                    }
+
+                    if (CompiledXmlRewriter.shouldRewrite(oldName) && nameMapping.isNotEmpty()) {
+                        val xmlOut = CompiledXmlRewriter.rewrite(payload, nameMapping)
+                        if (xmlOut != null) {
+                            payload = xmlOut
+                            xmlRewritten++
+                        }
+                    }
 
                     val outEntry = cloneEntry(entry, newName, payload)
                     zos.putNextEntry(outEntry)
@@ -170,11 +196,69 @@ internal object ResObfuscator {
             }
         }
 
+        if (outputFile != output) {
+            outputFile.copyTo(output, overwrite = true)
+            outputFile.delete()
+        }
+
         logger.lifecycle(
             "[ResGuard] processZip DONE mode=$mode, ${input.name} -> ${output.name}, " +
-                "重命名 ${pathMapping.size} 项, 目录 ${dirNameCache.size} 个, Hook 改写 $hookRewritten 个, " +
-                "输出大小=${output.length()}B"
+                "重命名 ${pathMapping.size} 项, 目录 ${dirNameCache.size} 个, 资源表 $resourceTableRewritten 个, " +
+                "XML 引用 $xmlRewritten 个, 资源名映射 ${nameMapping.size} 条, 输出大小=${output.length()}B"
         )
+        if (mode == Mode.BUNDLE && enabled && resourceTableRewritten == 0) {
+            logger.warn(
+                "[ResGuard] AAB 内未改写任何 resources.pb/resources.arsc；" +
+                    "style 等资源名将无法混淆。请确认 bundle 含 base/resources.pb 且已执行 bundle<Variant> 后再跑 resGuard<Variant>Bundle。"
+            )
+        }
+    }
+
+    private fun normalizeZipEntryName(name: String): String =
+        name.replace('\\', '/').trimStart('/')
+
+    /** 避免 input 与 output 为同一路径时覆写损坏 ZIP。 */
+    private fun resolveOutputFile(input: File, output: File): File {
+        if (input.absolutePath != output.absolutePath) return output
+        return File(output.parentFile, "${output.name}.resguard-work.zip")
+    }
+
+    /**
+     * 先改写 resources.pb / resources.arsc 并收集 `type/oldName -> type/newName`，
+     * 以便后续 Manifest / layout XML 同步替换 @style/ 等字面量。
+     */
+    private fun preRewriteResourceTables(
+        input: File,
+        pathMapping: Map<String, String>,
+        mappingSink: StringBuilder,
+        logger: Logger,
+        nameMapping: MutableMap<String, String>,
+        tablePayloadOverrides: MutableMap<String, ByteArray>
+    ) {
+        ZipFile(input).use { zf ->
+            val iter = zf.entries()
+            while (iter.hasMoreElements()) {
+                val entry = iter.nextElement()
+                if (entry.isDirectory) continue
+                val oldName = normalizeZipEntryName(entry.name)
+                val raw = zf.getInputStream(entry).use { it.readBytes() }
+                when {
+                    BundlePathMapping.isResourcesPb(oldName) -> {
+                        AabResourceTableRewriter.rewriteResourcesPb(
+                            oldName, raw, pathMapping, mappingSink, logger, nameMapping
+                        )?.let { tablePayloadOverrides[oldName] = it }
+                    }
+                    BundlePathMapping.isResourcesArsc(oldName) -> {
+                        ApkResourceTableRewriter.rewriteResourcesArsc(
+                            oldName, raw, pathMapping, mappingSink, logger, nameMapping
+                        )?.let { tablePayloadOverrides[oldName] = it }
+                    }
+                }
+            }
+        }
+        if (nameMapping.isNotEmpty()) {
+            logger.lifecycle("[ResGuard] 资源名映射 ${nameMapping.size} 条，将同步到 Manifest/res XML")
+        }
     }
 
     /**

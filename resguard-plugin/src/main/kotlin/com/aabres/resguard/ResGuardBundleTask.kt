@@ -1,12 +1,11 @@
 package com.aabres.resguard
 
-import com.aabres.resguard.internal.AabResourceTableRewriter
+import com.aabres.resguard.internal.BundleResourceHook
 import com.aabres.resguard.internal.ResObfuscator
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.provider.SetProperty
-import org.gradle.api.tasks.CacheableTask
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.Optional
@@ -21,7 +20,6 @@ import org.gradle.api.tasks.TaskAction
  * 对应 AGP 的 [com.android.build.api.artifact.SingleArtifact.BUNDLE]，是单文件 RegularFile，
  * 可直接使用 toTransform 接入。
  */
-@CacheableTask
 abstract class ResGuardBundleTask : DefaultTask() {
 
     @get:InputFile
@@ -50,6 +48,9 @@ abstract class ResGuardBundleTask : DefaultTask() {
     @TaskAction
     fun transform() {
         val src = inputBundle.get().asFile
+        require(src.isFile && src.length() > 0L) {
+            "AAB 输入无效或为空：${src.absolutePath}。请先执行 bundle${variantName.get().replaceFirstChar { it.uppercaseChar() }}，再执行本任务。"
+        }
         val dst = outputBundle.get().asFile.apply { parentFile?.mkdirs() }
         val mappingOut = mappingFile.get().asFile.also { it.parentFile?.mkdirs() }
 
@@ -78,7 +79,7 @@ abstract class ResGuardBundleTask : DefaultTask() {
             output = dst,
             mappingSink = mappingText,
             logger = logger,
-            hook = AabResourceTableRewriter
+            hook = BundleResourceHook
         )
 
         mappingOut.writeText(mappingText.toString(), Charsets.UTF_8)

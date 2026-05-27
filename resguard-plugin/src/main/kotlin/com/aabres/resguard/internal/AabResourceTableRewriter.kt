@@ -20,9 +20,6 @@ import org.gradle.api.logging.Logger
  */
 internal object AabResourceTableRewriter : ResObfuscator.Hook {
 
-    /** resources.pb 里的 path 不含模块名前缀（例如 "res/layout/activity_main.xml"）。 */
-    private const val MODULE_PREFIX = "base/"
-
     private const val STYLE_TYPE_NAME = "style"
 
     override fun rewriteEntry(
@@ -32,12 +29,22 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
         mappingSink: StringBuilder,
         logger: Logger
     ): ByteArray? {
-        if (entryName != "base/resources.pb") return null
+        if (!BundlePathMapping.isResourcesPb(entryName)) return null
+        return rewriteResourcesPb(entryName.replace('\\', '/'), rawBytes, mapping, mappingSink, logger)
+    }
 
-        val strippedMapping: Map<String, String> = mapping
-            .filterKeys { it.startsWith(MODULE_PREFIX) }
-            .mapKeys { (k, _) -> k.removePrefix(MODULE_PREFIX) }
-            .mapValues { (_, v) -> v.removePrefix(MODULE_PREFIX) }
+    /**
+     * @param tableEntryPath ZIP 内路径，如 `base/resources.pb` 或 `feature/resources.pb`
+     */
+    fun rewriteResourcesPb(
+        tableEntryPath: String,
+        rawBytes: ByteArray,
+        mapping: Map<String, String>,
+        mappingSink: StringBuilder,
+        logger: Logger,
+        nameMappingOut: MutableMap<String, String>? = null
+    ): ByteArray? {
+        val strippedMapping = BundlePathMapping.stripForResourceTable(mapping, tableEntryPath)
 
         val table = Resources.ResourceTable.parseFrom(rawBytes)
         val builder = table.toBuilder()
@@ -48,6 +55,7 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
 
         for (pi in 0 until builder.packageCount) {
             val pkg = builder.getPackageBuilder(pi)
+            val styleTypeIndices = collectStyleTypeIndices(pkg)
             val nameGen = NameGenerator()
             // 保留 package 中已有的 entry 名，避免生成冲突
             val usedNames = HashSet<String>()
@@ -61,7 +69,7 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
 
             for (ti in 0 until pkg.typeCount) {
                 val type = pkg.getTypeBuilder(ti)
-                val obfuscateStyleEntries = type.name == STYLE_TYPE_NAME
+                val obfuscateStyleType = ti in styleTypeIndices
                 for (ei in 0 until type.entryCount) {
                     val entry = type.getEntryBuilder(ei)
 
@@ -73,7 +81,7 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
                         if (touched) entryRefRenamed = true
                     }
 
-                    if (entryRefRenamed || obfuscateStyleEntries) {
+                    if (entryRefRenamed || obfuscateStyleType) {
                         val oldName = entry.name
                         var newName: String
                         do {
@@ -83,7 +91,7 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
                         usedNames.remove(oldName)
                         entry.name = newName
                         if (oldName != newName) {
-                            val typeLabel = type.name
+                            val typeLabel = type.name.ifEmpty { STYLE_TYPE_NAME }
                             nameMapping["$typeLabel/$oldName"] = "$typeLabel/$newName"
                         }
                         nameUpdated++
@@ -94,17 +102,52 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
 
         if (pathUpdated == 0 && nameUpdated == 0) {
             logger.lifecycle(
-                "[ResGuard] resources.pb 扫描完成，无需更新（mapping=${strippedMapping.size} 条）"
+                "[ResGuard] $tableEntryPath 扫描完成，无需更新（pathMapping=${strippedMapping.size} 条）"
             )
             return null
         }
+        nameMappingOut?.putAll(nameMapping)
         appendResourceNameMappings(mappingSink, nameMapping)
         logger.lifecycle(
-            "[ResGuard] resources.pb 同步更新：FileReference=$pathUpdated 个，Entry.name=$nameUpdated 个" +
-                "（mapping=${strippedMapping.size} 条）"
+            "[ResGuard] $tableEntryPath 同步更新：FileReference=$pathUpdated 个，Entry.name=$nameUpdated 个" +
+                "（pathMapping=${strippedMapping.size} 条）"
         )
         return builder.build().toByteArray()
     }
+
+    /**
+     * 识别 style 类型下标：Type.name、TypeId 关联、或任一 Entry 含 Style/PROTO_XML values 文件。
+     */
+    private fun collectStyleTypeIndices(pkg: Resources.Package.Builder): Set<Int> {
+        val styleTypes = HashSet<Int>()
+        for (ti in 0 until pkg.typeCount) {
+            val type = pkg.getType(ti)
+            if (isStyleTypeName(type.name)) {
+                styleTypes.add(ti)
+                continue
+            }
+            for (ei in 0 until type.entryCount) {
+                if (entryHasStyleValue(type.getEntry(ei))) {
+                    styleTypes.add(ti)
+                    break
+                }
+            }
+        }
+        return styleTypes
+    }
+
+    private fun isStyleTypeName(name: String): Boolean =
+        name.equals(STYLE_TYPE_NAME, ignoreCase = true)
+
+    private fun entryHasStyleValue(entry: Resources.Entry): Boolean {
+        for (ci in 0 until entry.configValueCount) {
+            if (valueHasStyle(entry.getConfigValue(ci).value)) return true
+        }
+        return false
+    }
+
+    private fun valueHasStyle(value: Resources.Value): Boolean =
+        value.hasCompoundValue() && value.compoundValue.hasStyle()
 
     /**
      * @return (更新的 FileReference 数, 该 Value 是否引用了已改名路径)
@@ -130,7 +173,7 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
     ): Pair<Int, Boolean> {
         if (!itemBuilder.hasFile()) return 0 to false
         val oldPath = itemBuilder.file.path
-        val newPath = mapping[oldPath] ?: return 0 to false
+        val newPath = lookupPathMapping(mapping, oldPath) ?: return 0 to false
         if (oldPath == newPath) return 0 to true
         itemBuilder.fileBuilder.path = newPath
         return 1 to true
@@ -166,5 +209,12 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
             }
         }
         return count to touched
+    }
+
+    private fun lookupPathMapping(mapping: Map<String, String>, path: String): String? {
+        val normalized = path.replace('\\', '/').trimStart('/')
+        return mapping[normalized]
+            ?: mapping[path]
+            ?: mapping["base/$normalized"]
     }
 }
