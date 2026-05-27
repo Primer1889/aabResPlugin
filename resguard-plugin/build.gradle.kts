@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "io.github.primer1889"
-version = "1.0.3"
+version = "1.0.4"
 
 java {
     sourceCompatibility = JavaVersion.VERSION_17
@@ -34,7 +34,7 @@ dependencies {
     implementation(kotlin("stdlib"))
 
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.gradle:gradle-api:8.7.2")
+    testImplementation(gradleApi())
 }
 
 gradlePlugin {
