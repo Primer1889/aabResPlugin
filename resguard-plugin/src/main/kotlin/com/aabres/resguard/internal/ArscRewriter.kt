@@ -10,10 +10,10 @@ import java.nio.ByteOrder
  *    文件型资源（layout/drawable/...）在 arsc 中通过 Res_value(dataType=TYPE_STRING) 指向该池
  *    中的路径字符串；ZIP 内文件改名后必须同步改写，否则运行时 AssetManager 会按旧路径查找失败。
  *
- * 2. **每个 `ResTable_package` 内的 key 字符串池**（资源条目名 "Name"，如 `ic_launcher`）。
- *    仅当某 type 下**全部**文件路径均参与混淆时，才将 type 池 `layout` 等改为短目录名（如 `adb`）；
- *    若同 type 混有白名单资源，type 名保持 `layout`，但各 entry 的 default 路径仍按是否混淆分别更新。
- * 3. **仅对全部路径均参与混淆的 entry** 改 key 名；白名单 entry 保持原名与原路径。
+ * 2. **type 字符串池** 与 ZIP 短目录一致（JADX / APK Analyzer 左侧 Types 读此池，不是读 ZIP 路径）：
+ *    - 根据当次 [pathMapping] 将 `drawable`/`anim`/`layout` 等改为 `a`/`m`/`adb` 等短名；
+ *    - 白名单 `layout` 混排时另建 `layout` typeId，已混淆条目用短目录 type。
+ * 3. **key 字符串池**：仅对全部路径均参与混淆的 entry 改 Name；白名单保持原名。
  *    - 引用了已改名文件路径的 entry 会重命名；`style` 类型（COMPLEX）条目会整体重命名。
  *    其它 strings/colors/dimens/ids 仍保持原名，避免 `Resources.getIdentifier()` 误伤。
  *
@@ -48,6 +48,12 @@ internal object ArscRewriter {
     /** ResTable_type / type 字符串池中的 style 类型名。 */
     private const val STYLE_TYPE_NAME = "style"
 
+    /** values 内联类型：不参与「文件目录 → 短目录」的 type 池替换。 */
+    private val INLINE_VALUE_TYPES = setOf(
+        "attr", "id", "string", "bool", "integer", "dimen", "color",
+        "array", "plural", "style", "attr-private", "macro", "fraction"
+    )
+
     private const val NO_ENTRY_U32 = -1 // 0xFFFFFFFF
     private const val NO_ENTRY_U16 = 0xFFFF
 
@@ -61,7 +67,17 @@ internal object ArscRewriter {
         val typeChanged: Int,
         val packagesProcessed: Int,
         /** `type/oldName -> type/newName`，供映射文件输出。 */
-        val nameMapping: Map<String, String> = emptyMap()
+        val nameMapping: Map<String, String> = emptyMap(),
+        /** 白名单迁到新 typeId 后的 `oldResId -> newResId`，用于修补 XML/DEX。 */
+        val resourceIdRemap: Map<Int, Int> = emptyMap()
+    )
+
+    private data class TypeChangePlan(
+        val typePool: MutableList<String>,
+        /** typeId(1-based) → 混淆后短目录名，写入 type 池对应下标。 */
+        val poolRenameByTypeId: Map<Int, String>,
+        /** 原 typeId → 白名单资源使用的 layout 等 typeId。 */
+        val mixedWhitelistTypeId: Map<Int, Int>
     )
 
     /**
@@ -108,6 +124,7 @@ internal object ArscRewriter {
         // 2) 遍历 ResTable 剩余 chunks，对 ResTable_package 做 key 池重写
         val resultChunks = mutableListOf<ByteArray>()
         val nameMapping = LinkedHashMap<String, String>()
+        val resourceIdRemap = LinkedHashMap<Int, Int>()
         var keyChanged = 0
         var typeChanged = 0
         var packagesProcessed = 0
@@ -122,19 +139,22 @@ internal object ArscRewriter {
                 packagesProcessed++
                 val pkgResult = rewritePackage(
                     arsc, pos, cSize,
-                    gPool.strings, pathMapping
+                    newValueStrings, pathMapping
                 )
                 resultChunks += pkgResult.bytes
                 keyChanged += pkgResult.keyChanged
                 typeChanged += pkgResult.typeChanged
                 nameMapping.putAll(pkgResult.nameMapping)
+                resourceIdRemap.putAll(pkgResult.resourceIdRemap)
             } else {
                 resultChunks += arsc.copyOfRange(pos, pos + cSize)
             }
             pos += cSize
         }
 
-        if (pathChanged == 0 && keyChanged == 0 && typeChanged == 0) return null
+        if (pathChanged == 0 && keyChanged == 0 && typeChanged == 0 && resourceIdRemap.isEmpty()) {
+            return null
+        }
 
         // 3) 拼装并修正 ResTable total size
         val newSize = tableHeaderSize + newGlobalPoolBytes.size + resultChunks.sumOf { it.size }
@@ -148,14 +168,17 @@ internal object ArscRewriter {
             System.arraycopy(c, 0, out, off, c.size)
             off += c.size
         }
-        return Result(out, pathChanged, keyChanged, typeChanged, packagesProcessed, nameMapping)
+        return Result(
+            out, pathChanged, keyChanged, typeChanged, packagesProcessed, nameMapping, resourceIdRemap
+        )
     }
 
     private data class PackageRewriteResult(
         val bytes: ByteArray,
         val keyChanged: Int,
         val typeChanged: Int,
-        val nameMapping: Map<String, String>
+        val nameMapping: Map<String, String>,
+        val resourceIdRemap: Map<Int, Int> = emptyMap()
     )
 
     /**
@@ -170,6 +193,7 @@ internal object ArscRewriter {
         valuePoolStrings: List<String>,
         pathMapping: Map<String, String>
     ): PackageRewriteResult {
+        val packageId = ByteBuffer.wrap(arsc).order(ByteOrder.LITTLE_ENDIAN).getInt(pkgStart + 8)
         val buf = ByteBuffer.wrap(arsc).order(ByteOrder.LITTLE_ENDIAN)
         val pkgHeaderSize = buf.getShort(pkgStart + 2).toInt() and 0xFFFF
 
@@ -217,22 +241,24 @@ internal object ArscRewriter {
 
         val keysToRename = resolveKeysToRename(keyPaths, styleKeys, pathMapping, keyNewZipPaths)
 
-        if (keysToRename.isEmpty()) {
+        val typePlan = planTypeChanges(
+            typePool.strings, pathMapping, keyPaths, keyTypeNames, keysToRename, styleKeys
+        )
+        val needsTypeWork = typePlan.poolRenameByTypeId.isNotEmpty() ||
+            typePlan.mixedWhitelistTypeId.isNotEmpty()
+
+        if (keysToRename.isEmpty() && !needsTypeWork) {
             return PackageRewriteResult(arsc.copyOfRange(pkgStart, pkgStart + pkgSize), 0, 0, emptyMap())
         }
 
         val nameGen = NameGenerator()
         val usedNames = HashSet<String>().apply {
             addAll(keyPool.strings)
-            addAll(typePool.strings.filter { it.isNotEmpty() })
+            addAll(typePlan.typePool.filter { it.isNotEmpty() })
         }
-
-        val typeMapping = resolveTypePoolRename(
-            keyPaths, keyTypeNames, typePool.strings, pathMapping, styleKeys
-        )
-        val newTypeStrings = typePool.strings.map { typeMapping[it] ?: it }
-        var typeChanged = typeMapping.size
-        val typeStrBytes = if (typeChanged > 0) {
+        val newTypeStrings = typePlan.typePool.toList()
+        var typeChanged = typePlan.poolRenameByTypeId.size + typePlan.mixedWhitelistTypeId.size
+        val typeStrBytes = if (typeChanged > 0 || typePlan.mixedWhitelistTypeId.isNotEmpty()) {
             buildStringPool(
                 newTypeStrings,
                 typePool.styleOffsetsBytes,
@@ -287,9 +313,18 @@ internal object ArscRewriter {
             keyPool.isUtf8,
             keyPool.styleCount
         )
-        val restBytes = arsc.copyOfRange(restStart, restEnd)
+        val (bodyChunks, idRemap) = if (typePlan.mixedWhitelistTypeId.isNotEmpty()) {
+            ArscPackageTypeSplitter.rebuildBodyChunks(
+                arsc, restStart, restEnd,
+                typePlan.mixedWhitelistTypeId,
+                keysToRename, keyPaths, packageId
+            )
+        } else {
+            listOf(arsc.copyOfRange(restStart, restEnd)) to emptyMap<Int, Int>()
+        }
 
-        val newPkgSize = pkgHeaderSize + typeStrBytes.size + newKeyPoolBytes.size + restBytes.size
+        val newPkgSize = pkgHeaderSize + typeStrBytes.size + newKeyPoolBytes.size +
+            bodyChunks.sumOf { it.size }
         val newPkg = ByteArray(newPkgSize)
         // 复制 header 并修正 size/偏移字段
         System.arraycopy(arsc, pkgStart, newPkg, 0, pkgHeaderSize)
@@ -302,41 +337,63 @@ internal object ArscRewriter {
         var off = pkgHeaderSize
         System.arraycopy(typeStrBytes, 0, newPkg, off, typeStrBytes.size); off += typeStrBytes.size
         System.arraycopy(newKeyPoolBytes, 0, newPkg, off, newKeyPoolBytes.size); off += newKeyPoolBytes.size
-        System.arraycopy(restBytes, 0, newPkg, off, restBytes.size)
+        for (chunk in bodyChunks) {
+            System.arraycopy(chunk, 0, newPkg, off, chunk.size)
+            off += chunk.size
+        }
 
-        return PackageRewriteResult(newPkg, changed, typeChanged, nameMapping)
+        return PackageRewriteResult(newPkg, changed, typeChanged, nameMapping, idRemap)
     }
 
     /**
-     * 仅当某资源类型下所有 entry 的文件路径都在混淆列表里，才把 type 池中的 `layout` 等改为 ZIP 短目录名（`adb`）。
-     * 同 type 若混有白名单路径，则保持原 type 名，仅通过全局值池区分 `res/layout/` 与 `res/adb/`。
+     * 从当次 [pathMapping] 推导逻辑 type → ZIP 短目录，并写回 type 字符串池。
+     * 不依赖 arsc 内是否扫到 TYPE_STRING 路径（库资源大量为 COMPLEX，旧逻辑会漏改 type 池）。
      */
-    private fun resolveTypePoolRename(
-        keyPaths: Map<Int, Set<String>>,
-        keyTypeNames: Map<Int, String>,
+    private fun planTypeChanges(
         typePoolStrings: List<String>,
         pathMapping: Map<String, String>,
+        keyPaths: Map<Int, Set<String>>,
+        keyTypeNames: Map<Int, String>,
+        keysToRename: Set<Int>,
         styleKeys: Set<Int>
-    ): Map<String, String> {
-        val typeMapping = LinkedHashMap<String, String>()
-        for (typeName in typePoolStrings) {
-            if (typeName.isEmpty() || typeName == STYLE_TYPE_NAME) continue
-            val pathsForType = keyPaths.entries
-                .filter { (key, _) -> keyTypeNames[key] == typeName && key !in styleKeys }
-                .flatMap { it.value }
-                .toSet()
-            if (pathsForType.isEmpty()) continue
-            if (!pathsForType.all { ResourceMapping.isPathScheduledForObfuscation(pathMapping, it) }) {
-                continue
+    ): TypeChangePlan {
+        val poolMut = typePoolStrings.toMutableList()
+        val poolRename = LinkedHashMap<Int, String>()
+        val mixedSplit = LinkedHashMap<Int, Int>()
+        val logicalToShort = buildLogicalTypeToShortDir(pathMapping)
+
+        for (typeId in 1..typePoolStrings.size) {
+            val logicalName = poolMut[typeId - 1]
+            if (logicalName.isEmpty() || logicalName in INLINE_VALUE_TYPES) continue
+
+            val shortDir = logicalToShort[logicalName] ?: continue
+
+            val hasWhitelistInType = keyTypeNames.entries.any { (key, type) ->
+                type == logicalName && key !in styleKeys && key in keyPaths && key !in keysToRename
             }
-            val shortDir = pathsForType.firstNotNullOfOrNull { path ->
-                ResourceMapping.lookupMappedZipPath(pathMapping, path)?.let {
-                    ResourceMapping.obfuscatedNamesFromZipPath(it)?.first
-                }
-            } ?: continue
-            typeMapping[typeName] = shortDir
+
+            poolMut[typeId - 1] = shortDir
+            poolRename[typeId] = shortDir
+
+            if (hasWhitelistInType) {
+                mixedSplit[typeId] = ArscPackageTypeSplitter.allocateTypeId(poolMut, logicalName)
+            }
         }
-        return typeMapping
+
+        return TypeChangePlan(poolMut, poolRename, mixedSplit)
+    }
+
+    /** 如 `res/drawable/a.png` → `res/m/b.png` 得到 `drawable` → `m`。 */
+    private fun buildLogicalTypeToShortDir(pathMapping: Map<String, String>): Map<String, String> {
+        val result = LinkedHashMap<String, String>()
+        for ((old, new) in pathMapping) {
+            val logical = ResourceMapping.logicalKeyFromZipPath(old) ?: continue
+            val resourceType = logical.substringBefore('/')
+            if (resourceType.isEmpty() || resourceType in INLINE_VALUE_TYPES) continue
+            val shortDir = ResourceMapping.obfuscatedNamesFromZipPath(new)?.first ?: continue
+            result.putIfAbsent(resourceType, shortDir)
+        }
+        return result
     }
 
     /**

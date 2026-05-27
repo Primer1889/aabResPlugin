@@ -144,7 +144,10 @@ internal object ResObfuscator {
 
         val pathMapping = mappingRegistry.pathMapping()
         val tablePayloadOverrides = HashMap<String, ByteArray>()
-        preRewriteResourceTables(input, pathMapping, mappingSink, logger, mappingRegistry, tablePayloadOverrides)
+        val resourceIdRemap = LinkedHashMap<Int, Int>()
+        preRewriteResourceTables(
+            input, pathMapping, mappingSink, logger, mappingRegistry, tablePayloadOverrides, resourceIdRemap
+        )
 
         var hookRewritten = tablePayloadOverrides.size
         var resourceTableRewritten = tablePayloadOverrides.size
@@ -174,6 +177,13 @@ internal object ResObfuscator {
                                 resourceTableRewritten++
                             }
                         }
+                    }
+
+                    if (resourceIdRemap.isNotEmpty() &&
+                        !BundlePathMapping.isResourcesArsc(oldName) &&
+                        !BundlePathMapping.isResourcesPb(oldName)
+                    ) {
+                        ResourceIdPatcher.patchBytes(payload, resourceIdRemap)?.let { payload = it }
                     }
 
                     val xmlNameMapping = mappingRegistry.toXmlNameMapping()
@@ -242,7 +252,8 @@ internal object ResObfuscator {
         mappingSink: StringBuilder,
         logger: Logger,
         mappingRegistry: ResourceMappingRegistry,
-        tablePayloadOverrides: MutableMap<String, ByteArray>
+        tablePayloadOverrides: MutableMap<String, ByteArray>,
+        resourceIdRemap: MutableMap<Int, Int>
     ) {
         ZipFile(input).use { zf ->
             val iter = zf.entries()
@@ -259,7 +270,7 @@ internal object ResObfuscator {
                     }
                     BundlePathMapping.isResourcesArsc(oldName) -> {
                         ApkResourceTableRewriter.rewriteResourcesArsc(
-                            oldName, raw, pathMapping, mappingSink, logger, mappingRegistry
+                            oldName, raw, pathMapping, mappingSink, logger, mappingRegistry, resourceIdRemap
                         )?.let { tablePayloadOverrides[oldName] = it }
                     }
                 }
