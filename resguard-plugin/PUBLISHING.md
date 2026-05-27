@@ -51,6 +51,6 @@
 
 ```kotlin
 plugins {
-    id("io.github.primer1889") version "1.0.2"
+    id("io.github.primer1889") version "1.0.3"
 }
 ```
