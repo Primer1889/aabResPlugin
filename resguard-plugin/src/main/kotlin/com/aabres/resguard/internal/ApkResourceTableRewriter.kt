@@ -7,9 +7,10 @@ import org.gradle.api.logging.Logger
  *
  * ZIP 内部 `resources.arsc` 条目命中时，同步改写：
  * - 全局值字符串池里被映射的**文件路径**；
+ * - 每个 `ResTable_package` 内 type 字符串池里，有 entry 被改名的 **类型名**（如 drawable → a）；
  * - 每个 `ResTable_package` 内 key 字符串池里，被引用了已改名路径的 entry 的 **Name**。
  *
- * 这保证 `aapt2 dump resources` 显示的 default 配置下的 Name 字段与 res 文件短名对齐；
+ * type/entry 短名与 ZIP 路径中的目录名、文件名一致（jadx `uv/za` 对应 Analyzer `res/uv/za.JPG`）；
  * 另对 `style` 类型条目统一短名化（values 内联定义，无独立文件路径）。
  * 其它 string/color/dimen 等非文件型资源仍保持原名，避免 `Resources.getIdentifier()` 失效。
  */
@@ -43,10 +44,9 @@ internal object ApkResourceTableRewriter : ResObfuscator.Hook {
             return null
         }
         nameMappingOut?.putAll(result.nameMapping)
-        appendResourceNameMappings(mappingSink, result.nameMapping)
         logger.lifecycle(
             "[ResGuard] $tableEntryPath 重写完成：原大小=${rawBytes.size}B，新大小=${result.bytes.size}B，" +
-                "路径替换=${result.pathChanged}，Name 替换=${result.keyChanged}（共扫描 ${result.packagesProcessed} 个 package）"
+                "路径替换=${result.pathChanged}，Type 替换=${result.typeChanged}，Name 替换=${result.keyChanged}（共扫描 ${result.packagesProcessed} 个 package）"
         )
         return result.bytes
     }

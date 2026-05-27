@@ -74,25 +74,49 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
                     val entry = type.getEntryBuilder(ei)
 
                     var entryRefRenamed = false
+                    var sampleNewZipPath: String? = null
                     for (ci in 0 until entry.configValueCount) {
                         val value = entry.getConfigValueBuilder(ci).valueBuilder
-                        val (pathCount, touched) = updateValue(value, strippedMapping)
+                        val (pathCount, touched, newPath) = updateValue(value, strippedMapping)
                         pathUpdated += pathCount
-                        if (touched) entryRefRenamed = true
+                        if (touched) {
+                            entryRefRenamed = true
+                            if (sampleNewZipPath == null && newPath != null) sampleNewZipPath = newPath
+                        }
                     }
 
                     if (entryRefRenamed || obfuscateStyleType) {
                         val oldName = entry.name
-                        var newName: String
-                        do {
-                            newName = nameGen.next()
-                        } while (newName in usedNames)
-                        usedNames.add(newName)
+                        val typeLabel = type.name.ifEmpty { STYLE_TYPE_NAME }
+                        // style 无独立文件路径语义，即使引用 values/*.xml 也勿用路径派生 entry 名
+                        val fromPath = if (obfuscateStyleType) {
+                            null
+                        } else {
+                            sampleNewZipPath?.let(ResourceMapping::obfuscatedNamesFromZipPath)
+                        }
+                        val newName = if (fromPath != null) {
+                            fromPath.second
+                        } else {
+                            var n: String
+                            do {
+                                n = nameGen.next()
+                            } while (n in usedNames)
+                            n
+                        }
+                        if (newName !in usedNames) usedNames.add(newName)
                         usedNames.remove(oldName)
                         entry.name = newName
+                        if (fromPath != null && !obfuscateStyleType && type.name != fromPath.first) {
+                            type.name = fromPath.first
+                        }
                         if (oldName != newName) {
-                            val typeLabel = type.name.ifEmpty { STYLE_TYPE_NAME }
-                            nameMapping["$typeLabel/$oldName"] = "$typeLabel/$newName"
+                            val newTypeLabel = if (fromPath != null && !obfuscateStyleType) {
+                                fromPath.first
+                            } else {
+                                typeLabel
+                            }
+                            val newTypeForMapping = if (obfuscateStyleType) typeLabel else newTypeLabel
+                            nameMapping["$typeLabel/$oldName"] = "$newTypeForMapping/$newName"
                         }
                         nameUpdated++
                     }
@@ -107,7 +131,6 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
             return null
         }
         nameMappingOut?.putAll(nameMapping)
-        appendResourceNameMappings(mappingSink, nameMapping)
         logger.lifecycle(
             "[ResGuard] $tableEntryPath 同步更新：FileReference=$pathUpdated 个，Entry.name=$nameUpdated 个" +
                 "（pathMapping=${strippedMapping.size} 条）"
@@ -155,11 +178,11 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
     private fun updateValue(
         valueBuilder: Resources.Value.Builder,
         mapping: Map<String, String>
-    ): Pair<Int, Boolean> {
+    ): Triple<Int, Boolean, String?> {
         return when {
             valueBuilder.hasItem() -> updateItem(valueBuilder.itemBuilder, mapping)
             valueBuilder.hasCompoundValue() -> updateCompound(valueBuilder.compoundValueBuilder, mapping)
-            else -> 0 to false
+            else -> Triple(0, false, null)
         }
     }
 
@@ -170,45 +193,57 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
     private fun updateItem(
         itemBuilder: Resources.Item.Builder,
         mapping: Map<String, String>
-    ): Pair<Int, Boolean> {
-        if (!itemBuilder.hasFile()) return 0 to false
+    ): Triple<Int, Boolean, String?> {
+        if (!itemBuilder.hasFile()) return Triple(0, false, null)
         val oldPath = itemBuilder.file.path
-        val newPath = lookupPathMapping(mapping, oldPath) ?: return 0 to false
-        if (oldPath == newPath) return 0 to true
-        itemBuilder.fileBuilder.path = newPath
-        return 1 to true
+        val newPath = lookupPathMapping(mapping, oldPath) ?: return Triple(0, false, null)
+        if (oldPath != newPath) itemBuilder.fileBuilder.path = newPath
+        return Triple(if (oldPath != newPath) 1 else 0, true, newPath)
     }
 
     private fun updateCompound(
         cvBuilder: Resources.CompoundValue.Builder,
         mapping: Map<String, String>
-    ): Pair<Int, Boolean> {
+    ): Triple<Int, Boolean, String?> {
         var count = 0
         var touched = false
+        var sampleNewPath: String? = null
         when {
             cvBuilder.hasStyle() -> {
                 val sb = cvBuilder.styleBuilder
                 for (i in 0 until sb.entryCount) {
-                    val (c, t) = updateItem(sb.getEntryBuilder(i).itemBuilder, mapping)
-                    count += c; if (t) touched = true
+                    val (c, t, p) = updateItem(sb.getEntryBuilder(i).itemBuilder, mapping)
+                    count += c
+                    if (t) {
+                        touched = true
+                        if (sampleNewPath == null && p != null) sampleNewPath = p
+                    }
                 }
             }
             cvBuilder.hasArray() -> {
                 val ab = cvBuilder.arrayBuilder
                 for (i in 0 until ab.elementCount) {
-                    val (c, t) = updateItem(ab.getElementBuilder(i).itemBuilder, mapping)
-                    count += c; if (t) touched = true
+                    val (c, t, p) = updateItem(ab.getElementBuilder(i).itemBuilder, mapping)
+                    count += c
+                    if (t) {
+                        touched = true
+                        if (sampleNewPath == null && p != null) sampleNewPath = p
+                    }
                 }
             }
             cvBuilder.hasPlural() -> {
                 val pb = cvBuilder.pluralBuilder
                 for (i in 0 until pb.entryCount) {
-                    val (c, t) = updateItem(pb.getEntryBuilder(i).itemBuilder, mapping)
-                    count += c; if (t) touched = true
+                    val (c, t, p) = updateItem(pb.getEntryBuilder(i).itemBuilder, mapping)
+                    count += c
+                    if (t) {
+                        touched = true
+                        if (sampleNewPath == null && p != null) sampleNewPath = p
+                    }
                 }
             }
         }
-        return count to touched
+        return Triple(count, touched, sampleNewPath)
     }
 
     private fun lookupPathMapping(mapping: Map<String, String>, path: String): String? {

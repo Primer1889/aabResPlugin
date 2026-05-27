@@ -188,13 +188,14 @@ internal object ResObfuscator {
                     if (!entry.isDirectory) zos.write(payload)
                     zos.closeEntry()
 
-                    if (oldName != newName) {
-                        mappingSink.appendLine("$oldName -> $newName")
-                        if (verbose) logger.lifecycle("[ResGuard] $oldName -> $newName")
+                    if (verbose && oldName != newName) {
+                        logger.lifecycle("[ResGuard] $oldName -> $newName")
                     }
                 }
             }
         }
+
+        ResourceMapping.writeUnifiedMappings(mappingSink, pathMapping, nameMapping)
 
         if (outputFile != output) {
             outputFile.copyTo(output, overwrite = true)
@@ -307,11 +308,3 @@ internal object ResObfuscator {
     }
 }
 
-/** 将资源条目名混淆结果写入映射文件（格式：`type/oldName -> type/newName`）。 */
-internal fun appendResourceNameMappings(mappingSink: StringBuilder, mappings: Map<String, String>) {
-    if (mappings.isEmpty()) return
-    mappingSink.appendLine("## resource names")
-    for ((old, new) in mappings) {
-        mappingSink.appendLine("$old -> $new")
-    }
-}

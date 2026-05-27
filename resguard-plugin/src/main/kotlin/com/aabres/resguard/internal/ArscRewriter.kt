@@ -10,7 +10,9 @@ import java.nio.ByteOrder
  *    文件型资源（layout/drawable/...）在 arsc 中通过 Res_value(dataType=TYPE_STRING) 指向该池
  *    中的路径字符串；ZIP 内文件改名后必须同步改写，否则运行时 AssetManager 会按旧路径查找失败。
  *
- * 2. **每个 `ResTable_package` 内的 key 字符串池**（资源条目名 "Name"，如 `ic_launcher`）。
+ * 2. **每个 `ResTable_package` 内的 type 字符串池**（类型名如 `drawable`、`layout`）。
+ *    凡该类型下有 entry 被改名的，类型名一并短名化（jadx / aapt2 dump 显示为 `a/icon` 而非 `drawable/icon`）。
+ * 3. **每个 `ResTable_package` 内的 key 字符串池**（资源条目名 "Name"，如 `ic_launcher`）。
  *    - 引用了已改名文件路径的 entry 会重命名；`style` 类型（COMPLEX）条目会整体重命名。
  *    其它 strings/colors/dimens/ids 仍保持原名，避免 `Resources.getIdentifier()` 误伤。
  *
@@ -55,6 +57,7 @@ internal object ArscRewriter {
         val bytes: ByteArray,
         val pathChanged: Int,
         val keyChanged: Int,
+        val typeChanged: Int,
         val packagesProcessed: Int,
         /** `type/oldName -> type/newName`，供映射文件输出。 */
         val nameMapping: Map<String, String> = emptyMap()
@@ -103,6 +106,7 @@ internal object ArscRewriter {
         val resultChunks = mutableListOf<ByteArray>()
         val nameMapping = LinkedHashMap<String, String>()
         var keyChanged = 0
+        var typeChanged = 0
         var packagesProcessed = 0
         var pos = gStart + gPool.chunkSize
         while (pos < tableSize) {
@@ -119,6 +123,7 @@ internal object ArscRewriter {
                 )
                 resultChunks += pkgResult.bytes
                 keyChanged += pkgResult.keyChanged
+                typeChanged += pkgResult.typeChanged
                 nameMapping.putAll(pkgResult.nameMapping)
             } else {
                 resultChunks += arsc.copyOfRange(pos, pos + cSize)
@@ -126,7 +131,7 @@ internal object ArscRewriter {
             pos += cSize
         }
 
-        if (pathChanged == 0 && keyChanged == 0) return null
+        if (pathChanged == 0 && keyChanged == 0 && typeChanged == 0) return null
 
         // 3) 拼装并修正 ResTable total size
         val newSize = tableHeaderSize + newGlobalPoolBytes.size + resultChunks.sumOf { it.size }
@@ -140,20 +145,20 @@ internal object ArscRewriter {
             System.arraycopy(c, 0, out, off, c.size)
             off += c.size
         }
-        return Result(out, pathChanged, keyChanged, packagesProcessed, nameMapping)
+        return Result(out, pathChanged, keyChanged, typeChanged, packagesProcessed, nameMapping)
     }
 
     private data class PackageRewriteResult(
         val bytes: ByteArray,
         val keyChanged: Int,
+        val typeChanged: Int,
         val nameMapping: Map<String, String>
     )
 
     /**
-     * 重写单个 ResTable_package chunk：保留 type 字符串池原样，仅替换 key 字符串池中
-     * 被"引用了已改名文件路径"的 entry 对应的字符串。
+     * 重写单个 ResTable_package chunk：同步替换 type / key 字符串池中需混淆的字符串。
      *
-     * @return 新的 package chunk 字节 和 被重命名的 key 数。
+     * @return 新的 package chunk 字节、被重命名的 type/key 数。
      */
     private fun rewritePackage(
         arsc: ByteArray,
@@ -167,7 +172,7 @@ internal object ArscRewriter {
 
         // 常见 AAPT2 输出 header = 288 字节；更小的不解析 key 池
         if (pkgHeaderSize < PKG_HEADER_SIZE_MIN) {
-            return PackageRewriteResult(arsc.copyOfRange(pkgStart, pkgStart + pkgSize), 0, emptyMap())
+            return PackageRewriteResult(arsc.copyOfRange(pkgStart, pkgStart + pkgSize), 0, 0, emptyMap())
         }
 
         val typeStringsOff = buf.getInt(pkgStart + 268)
@@ -176,13 +181,13 @@ internal object ArscRewriter {
             typeStringsOff >= pkgSize || keyStringsOff >= pkgSize ||
             keyStringsOff <= typeStringsOff
         ) {
-            return PackageRewriteResult(arsc.copyOfRange(pkgStart, pkgStart + pkgSize), 0, emptyMap())
+            return PackageRewriteResult(arsc.copyOfRange(pkgStart, pkgStart + pkgSize), 0, 0, emptyMap())
         }
 
         val typePool = parseStringPool(arsc, pkgStart + typeStringsOff)
-            ?: return PackageRewriteResult(arsc.copyOfRange(pkgStart, pkgStart + pkgSize), 0, emptyMap())
+            ?: return PackageRewriteResult(arsc.copyOfRange(pkgStart, pkgStart + pkgSize), 0, 0, emptyMap())
         val keyPool = parseStringPool(arsc, pkgStart + keyStringsOff)
-            ?: return PackageRewriteResult(arsc.copyOfRange(pkgStart, pkgStart + pkgSize), 0, emptyMap())
+            ?: return PackageRewriteResult(arsc.copyOfRange(pkgStart, pkgStart + pkgSize), 0, 0, emptyMap())
 
         // 后续 chunks（typeSpec / type / overlayable / library / staged-alias 等）起点
         val restStart = pkgStart + keyStringsOff + keyPool.chunkSize
@@ -191,6 +196,7 @@ internal object ArscRewriter {
         // 收集需要改名的 key index（引用了已改名路径的 entry，或 style 类型全部 entry）
         val keysToRename = HashSet<Int>()
         val keyTypeNames = HashMap<Int, String>()
+        val keyNewZipPaths = HashMap<Int, String>()
         var p = restStart
         while (p + 8 <= restEnd) {
             val cType = buf.getShort(p).toInt() and 0xFFFF
@@ -199,41 +205,85 @@ internal object ArscRewriter {
             if (cType == RES_TABLE_TYPE_TYPE) {
                 collectKeysFromType(
                     arsc, p, cSize, valuePoolStrings, pathMapping, typePool.strings,
-                    keysToRename, keyTypeNames
+                    keysToRename, keyTypeNames, keyNewZipPaths
                 )
             }
             p += cSize
         }
 
         if (keysToRename.isEmpty()) {
-            return PackageRewriteResult(arsc.copyOfRange(pkgStart, pkgStart + pkgSize), 0, emptyMap())
+            return PackageRewriteResult(arsc.copyOfRange(pkgStart, pkgStart + pkgSize), 0, 0, emptyMap())
         }
 
-        // 生成新 key 列表：保留原有顺序（index 不变），只替换指定 index 的字符串。
         val nameGen = NameGenerator()
-        val usedNames = HashSet<String>().apply { addAll(keyPool.strings) }
+        val usedNames = HashSet<String>().apply {
+            addAll(keyPool.strings)
+            addAll(typePool.strings.filter { it.isNotEmpty() })
+        }
+
+        // 凡有 entry 被改名的类型，同步短名化 type 字符串池；优先与 ZIP 新路径中的 type 目录名一致（如 uv）。
+        val typeMapping = LinkedHashMap<String, String>()
+        var typeChanged = 0
+        for (typeName in keyTypeNames.values.toSet()) {
+            if (typeName.isEmpty() || typeName in typeMapping) continue
+            val fromPath = keysToRename.asSequence()
+                .filter { keyTypeNames[it] == typeName }
+                .mapNotNull { keyNewZipPaths[it]?.let(ResourceMapping::obfuscatedNamesFromZipPath) }
+                .firstOrNull()
+            val newTypeName = if (fromPath != null) {
+                fromPath.first
+            } else {
+                var n: String
+                do {
+                    n = nameGen.next()
+                } while (n in usedNames)
+                n
+            }
+            if (newTypeName !in usedNames) usedNames.add(newTypeName)
+            typeMapping[typeName] = newTypeName
+            typeChanged++
+        }
+
+        val newTypeStrings = typePool.strings.map { typeMapping[it] ?: it }
+        val newTypePoolBytes = buildStringPool(
+            newTypeStrings,
+            typePool.styleOffsetsBytes,
+            typePool.styleDataBytes,
+            typePool.flags,
+            typePool.isUtf8,
+            typePool.styleCount
+        )
+
+        // 生成新 key 列表：保留原有顺序（index 不变），只替换指定 index 的字符串。
         val newKeyStrings = keyPool.strings.toMutableList()
         val nameMapping = LinkedHashMap<String, String>()
         var changed = 0
         for (idx in keysToRename) {
             if (idx < 0 || idx >= newKeyStrings.size) continue
             val oldName = newKeyStrings[idx]
-            var newName: String
-            do {
-                newName = nameGen.next()
-            } while (newName in usedNames)
-            usedNames.add(newName)
+            val fromPath = keyNewZipPaths[idx]?.let(ResourceMapping::obfuscatedNamesFromZipPath)
+            val newName = if (fromPath != null) {
+                fromPath.second
+            } else {
+                var n: String
+                do {
+                    n = nameGen.next()
+                } while (n in usedNames)
+                n
+            }
+            if (newName !in usedNames) usedNames.add(newName)
             usedNames.remove(oldName)
             newKeyStrings[idx] = newName
             if (oldName != newName) {
-                val type = keyTypeNames[idx] ?: "res"
-                nameMapping["$type/$oldName"] = "$type/$newName"
+                val oldType = keyTypeNames[idx] ?: "res"
+                val newType = typeMapping[oldType] ?: oldType
+                nameMapping["$oldType/$oldName"] = "$newType/$newName"
             }
             changed++
         }
 
-        if (changed == 0) {
-            return PackageRewriteResult(arsc.copyOfRange(pkgStart, pkgStart + pkgSize), 0, emptyMap())
+        if (changed == 0 && typeChanged == 0) {
+            return PackageRewriteResult(arsc.copyOfRange(pkgStart, pkgStart + pkgSize), 0, 0, emptyMap())
         }
 
         val newKeyPoolBytes = buildStringPool(
@@ -244,29 +294,24 @@ internal object ArscRewriter {
             keyPool.isUtf8,
             keyPool.styleCount
         )
-
-        val typeStrBytes = arsc.copyOfRange(
-            pkgStart + typeStringsOff,
-            pkgStart + typeStringsOff + typePool.chunkSize
-        )
         val restBytes = arsc.copyOfRange(restStart, restEnd)
 
-        val newPkgSize = pkgHeaderSize + typeStrBytes.size + newKeyPoolBytes.size + restBytes.size
+        val newPkgSize = pkgHeaderSize + newTypePoolBytes.size + newKeyPoolBytes.size + restBytes.size
         val newPkg = ByteArray(newPkgSize)
         // 复制 header 并修正 size/偏移字段
         System.arraycopy(arsc, pkgStart, newPkg, 0, pkgHeaderSize)
         ByteBuffer.wrap(newPkg).order(ByteOrder.LITTLE_ENDIAN).apply {
             putInt(4, newPkgSize)
             putInt(268, pkgHeaderSize)                              // typeStrings
-            putInt(276, pkgHeaderSize + typeStrBytes.size)          // keyStrings
+            putInt(276, pkgHeaderSize + newTypePoolBytes.size)        // keyStrings
         }
 
         var off = pkgHeaderSize
-        System.arraycopy(typeStrBytes, 0, newPkg, off, typeStrBytes.size); off += typeStrBytes.size
+        System.arraycopy(newTypePoolBytes, 0, newPkg, off, newTypePoolBytes.size); off += newTypePoolBytes.size
         System.arraycopy(newKeyPoolBytes, 0, newPkg, off, newKeyPoolBytes.size); off += newKeyPoolBytes.size
         System.arraycopy(restBytes, 0, newPkg, off, restBytes.size)
 
-        return PackageRewriteResult(newPkg, changed, nameMapping)
+        return PackageRewriteResult(newPkg, changed, typeChanged, nameMapping)
     }
 
     /**
@@ -282,7 +327,8 @@ internal object ArscRewriter {
         pathMapping: Map<String, String>,
         typePoolStrings: List<String>,
         out: HashSet<Int>,
-        keyTypeNames: MutableMap<Int, String>
+        keyTypeNames: MutableMap<Int, String>,
+        keyNewZipPaths: MutableMap<Int, String>
     ) {
         val buf = ByteBuffer.wrap(arsc).order(ByteOrder.LITTLE_ENDIAN)
         val chunkHeaderSize = buf.getShort(chunkStart + 2).toInt() and 0xFFFF
@@ -347,10 +393,11 @@ internal object ArscRewriter {
             val data = buf.getInt(valPos + 4)
             if (data < 0 || data >= valuePoolStrings.size) continue
             val s = valuePoolStrings[data]
-            val mapped = pathMapping[s]
+            val mapped = pathMapping[s] ?: pathMapping[s.removePrefix("base/")]
             if (mapped != null && mapped != s) {
                 out.add(key)
                 typeName?.let { keyTypeNames[key] = it }
+                keyNewZipPaths[key] = mapped
             }
         }
     }
