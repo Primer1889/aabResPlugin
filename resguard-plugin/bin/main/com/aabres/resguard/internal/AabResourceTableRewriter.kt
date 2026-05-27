@@ -42,7 +42,7 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
         mapping: Map<String, String>,
         mappingSink: StringBuilder,
         logger: Logger,
-        nameMappingOut: MutableMap<String, String>? = null
+        mappingRegistry: ResourceMappingRegistry? = null
     ): ByteArray? {
         val strippedMapping = BundlePathMapping.stripForResourceTable(mapping, tableEntryPath)
 
@@ -130,7 +130,7 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
             )
             return null
         }
-        nameMappingOut?.putAll(nameMapping)
+        mappingRegistry?.recordResourceNames(nameMapping)
         logger.lifecycle(
             "[ResGuard] $tableEntryPath 同步更新：FileReference=$pathUpdated 个，Entry.name=$nameUpdated 个" +
                 "（pathMapping=${strippedMapping.size} 条）"

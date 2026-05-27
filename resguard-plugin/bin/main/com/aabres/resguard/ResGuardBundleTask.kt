@@ -52,7 +52,10 @@ abstract class ResGuardBundleTask : DefaultTask() {
             "AAB 输入无效或为空：${src.absolutePath}。请先执行 bundle${variantName.get().replaceFirstChar { it.uppercaseChar() }}，再执行本任务。"
         }
         val dst = outputBundle.get().asFile.apply { parentFile?.mkdirs() }
-        val mappingOut = mappingFile.get().asFile.also { it.parentFile?.mkdirs() }
+        val mappingOut = mappingFile.get().asFile.also {
+            it.parentFile?.mkdirs()
+            if (it.exists()) it.delete()
+        }
 
         val isEnabled = guardEnabled.getOrElse(true)
         val whitelist = whiteList.getOrElse(emptySet()).toList()

@@ -35,7 +35,7 @@ internal object ApkResourceTableRewriter : ResObfuscator.Hook {
         mapping: Map<String, String>,
         mappingSink: StringBuilder,
         logger: Logger,
-        nameMappingOut: MutableMap<String, String>? = null
+        mappingRegistry: ResourceMappingRegistry? = null
     ): ByteArray? {
         val arscMapping = BundlePathMapping.stripForResourceTable(mapping, tableEntryPath)
         val result = ArscRewriter.rewrite(rawBytes, arscMapping)
@@ -43,7 +43,7 @@ internal object ApkResourceTableRewriter : ResObfuscator.Hook {
             logger.lifecycle("[ResGuard] $tableEntryPath: 未命中任何映射条目，跳过重写")
             return null
         }
-        nameMappingOut?.putAll(result.nameMapping)
+        mappingRegistry?.recordResourceNames(result.nameMapping)
         logger.lifecycle(
             "[ResGuard] $tableEntryPath 重写完成：原大小=${rawBytes.size}B，新大小=${result.bytes.size}B，" +
                 "路径替换=${result.pathChanged}，Type 替换=${result.typeChanged}，Name 替换=${result.keyChanged}（共扫描 ${result.packagesProcessed} 个 package）"

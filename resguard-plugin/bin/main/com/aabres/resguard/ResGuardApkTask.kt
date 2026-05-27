@@ -101,7 +101,10 @@ abstract class ResGuardApkTask : DefaultTask() {
             if (exists()) deleteRecursively()
             mkdirs()
         }
-        val mappingOut: File = mappingFile.get().asFile.also { it.parentFile?.mkdirs() }
+        val mappingOut: File = mappingFile.get().asFile.also {
+            it.parentFile?.mkdirs()
+            if (it.exists()) it.delete()
+        }
 
         val isEnabled = guardEnabled.getOrElse(true)
         val verboseLog = verbose.getOrElse(false)

@@ -20,6 +20,7 @@ import java.util.zip.ZipOutputStream
  * - 不会修改 resources.arsc 或 resources.pb 本身；如需达到 AndResGuard 级别的完整混淆，
  *   需要后续接入 AAPT2 proto / ARSC 二进制解析来同步更新资源索引表，已通过 [Hook] 预留扩展点。
  * - 输出的 ZIP 始终保持与输入相同的目录结构与压缩级别，避免打包后签名校验失败。
+ * - 每次 [processZip] 新建 [ResourceMappingRegistry] 与 [NameGenerator]，不读取历史映射文件。
  */
 internal object ResObfuscator {
 
@@ -109,7 +110,7 @@ internal object ResObfuscator {
 
         val generator = NameGenerator()
         val dirNameCache = HashMap<String, String>()
-        val pathMapping = LinkedHashMap<String, String>()
+        val mappingRegistry = ResourceMappingRegistry()
         val usedNewNames = HashSet<String>()
 
         for (name in originalEntries) {
@@ -138,12 +139,12 @@ internal object ResObfuscator {
                 newFile = generator.next() + ext
             } while (!usedNewNames.add("$newTypeDir/$newFile"))
 
-            pathMapping[normalized] = "$resPrefix$newTypeDir/$newFile"
+            mappingRegistry.recordZipPath(normalized, "$resPrefix$newTypeDir/$newFile")
         }
 
-        val nameMapping = LinkedHashMap<String, String>()
+        val pathMapping = mappingRegistry.pathMapping()
         val tablePayloadOverrides = HashMap<String, ByteArray>()
-        preRewriteResourceTables(input, pathMapping, mappingSink, logger, nameMapping, tablePayloadOverrides)
+        preRewriteResourceTables(input, pathMapping, mappingSink, logger, mappingRegistry, tablePayloadOverrides)
 
         var hookRewritten = tablePayloadOverrides.size
         var resourceTableRewritten = tablePayloadOverrides.size
@@ -175,8 +176,9 @@ internal object ResObfuscator {
                         }
                     }
 
-                    if (CompiledXmlRewriter.shouldRewrite(oldName) && nameMapping.isNotEmpty()) {
-                        val xmlOut = CompiledXmlRewriter.rewrite(payload, nameMapping)
+                    val xmlNameMapping = mappingRegistry.toXmlNameMapping()
+                    if (CompiledXmlRewriter.shouldRewrite(oldName) && xmlNameMapping.isNotEmpty()) {
+                        val xmlOut = CompiledXmlRewriter.rewrite(payload, xmlNameMapping)
                         if (xmlOut != null) {
                             payload = xmlOut
                             xmlRewritten++
@@ -195,7 +197,7 @@ internal object ResObfuscator {
             }
         }
 
-        ResourceMapping.writeUnifiedMappings(mappingSink, pathMapping, nameMapping)
+        mappingRegistry.appendToMappingSink(mappingSink)
 
         if (outputFile != output) {
             outputFile.copyTo(output, overwrite = true)
@@ -205,12 +207,18 @@ internal object ResObfuscator {
         logger.lifecycle(
             "[ResGuard] processZip DONE mode=$mode, ${input.name} -> ${output.name}, " +
                 "重命名 ${pathMapping.size} 项, 目录 ${dirNameCache.size} 个, 资源表 $resourceTableRewritten 个, " +
-                "XML 引用 $xmlRewritten 个, 资源名映射 ${nameMapping.size} 条, 输出大小=${output.length()}B"
+                "XML 引用 $xmlRewritten 个, 资源映射 ${mappingRegistry.size()} 条, 输出大小=${output.length()}B"
         )
         if (mode == Mode.BUNDLE && enabled && resourceTableRewritten == 0) {
             logger.warn(
                 "[ResGuard] AAB 内未改写任何 resources.pb/resources.arsc；" +
                     "style 等资源名将无法混淆。请确认 bundle 含 base/resources.pb 且已执行 bundle<Variant> 后再跑 resGuard<Variant>Bundle。"
+            )
+        }
+        if (enabled && !mappingRegistry.isEmpty() && xmlRewritten == 0) {
+            logger.warn(
+                "[ResGuard] 已收集 ${mappingRegistry.size()} 条资源映射，但未改写任何 Manifest/res XML。" +
+                    "请确认 AAB/APK 内 Manifest 与 layout 为可解析的 compiled XML。"
             )
         }
     }
@@ -233,7 +241,7 @@ internal object ResObfuscator {
         pathMapping: Map<String, String>,
         mappingSink: StringBuilder,
         logger: Logger,
-        nameMapping: MutableMap<String, String>,
+        mappingRegistry: ResourceMappingRegistry,
         tablePayloadOverrides: MutableMap<String, ByteArray>
     ) {
         ZipFile(input).use { zf ->
@@ -246,19 +254,21 @@ internal object ResObfuscator {
                 when {
                     BundlePathMapping.isResourcesPb(oldName) -> {
                         AabResourceTableRewriter.rewriteResourcesPb(
-                            oldName, raw, pathMapping, mappingSink, logger, nameMapping
+                            oldName, raw, pathMapping, mappingSink, logger, mappingRegistry
                         )?.let { tablePayloadOverrides[oldName] = it }
                     }
                     BundlePathMapping.isResourcesArsc(oldName) -> {
                         ApkResourceTableRewriter.rewriteResourcesArsc(
-                            oldName, raw, pathMapping, mappingSink, logger, nameMapping
+                            oldName, raw, pathMapping, mappingSink, logger, mappingRegistry
                         )?.let { tablePayloadOverrides[oldName] = it }
                     }
                 }
             }
         }
-        if (nameMapping.isNotEmpty()) {
-            logger.lifecycle("[ResGuard] 资源名映射 ${nameMapping.size} 条，将同步到 Manifest/res XML")
+        if (!mappingRegistry.isEmpty()) {
+            logger.lifecycle(
+                "[ResGuard] 资源映射 ${mappingRegistry.size()} 条（当次构建生成），将同步到 Manifest/res XML"
+            )
         }
     }
 
