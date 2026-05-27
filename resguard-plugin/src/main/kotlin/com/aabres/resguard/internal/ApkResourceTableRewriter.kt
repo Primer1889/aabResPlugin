@@ -10,7 +10,7 @@ import org.gradle.api.logging.Logger
  * - 每个 `ResTable_package` 内 type 字符串池里，有 entry 被改名的 **类型名**（如 drawable → a）；
  * - 每个 `ResTable_package` 内 key 字符串池里，被引用了已改名路径的 entry 的 **Name**。
  *
- * type/entry 短名与 ZIP 路径中的目录名、文件名一致（jadx `uv/za` 对应 Analyzer `res/uv/za.JPG`）；
+ * entry 短名与 ZIP 新文件名一致；type 名保持 layout/drawable 等，与白名单资源共存；
  * 另对 `style` 类型条目统一短名化（values 内联定义，无独立文件路径）。
  * 其它 string/color/dimen 等非文件型资源仍保持原名，避免 `Resources.getIdentifier()` 失效。
  */

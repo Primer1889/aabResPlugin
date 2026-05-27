@@ -10,9 +10,10 @@ import java.nio.ByteOrder
  *    文件型资源（layout/drawable/...）在 arsc 中通过 Res_value(dataType=TYPE_STRING) 指向该池
  *    中的路径字符串；ZIP 内文件改名后必须同步改写，否则运行时 AssetManager 会按旧路径查找失败。
  *
- * 2. **每个 `ResTable_package` 内的 type 字符串池**（类型名如 `drawable`、`layout`）。
- *    凡该类型下有 entry 被改名的，类型名一并短名化（jadx / aapt2 dump 显示为 `a/icon` 而非 `drawable/icon`）。
- * 3. **每个 `ResTable_package` 内的 key 字符串池**（资源条目名 "Name"，如 `ic_launcher`）。
+ * 2. **每个 `ResTable_package` 内的 key 字符串池**（资源条目名 "Name"，如 `ic_launcher`）。
+ *    仅当某 type 下**全部**文件路径均参与混淆时，才将 type 池 `layout` 等改为短目录名（如 `adb`）；
+ *    若同 type 混有白名单资源，type 名保持 `layout`，但各 entry 的 default 路径仍按是否混淆分别更新。
+ * 3. **仅对全部路径均参与混淆的 entry** 改 key 名；白名单 entry 保持原名与原路径。
  *    - 引用了已改名文件路径的 entry 会重命名；`style` 类型（COMPLEX）条目会整体重命名。
  *    其它 strings/colors/dimens/ids 仍保持原名，避免 `Resources.getIdentifier()` 误伤。
  *
@@ -83,11 +84,13 @@ internal object ArscRewriter {
 
         var pathChanged = 0
         val newValueStrings = gPool.strings.map { s ->
-            val r = pathMapping[s]
+            val r = ResourceMapping.lookupMappedZipPath(pathMapping, s)
             if (r != null && r != s) {
                 pathChanged++
                 r
-            } else s
+            } else {
+                s
+            }
         }
         val newGlobalPoolBytes = if (pathChanged > 0) {
             buildStringPool(
@@ -193,8 +196,9 @@ internal object ArscRewriter {
         val restStart = pkgStart + keyStringsOff + keyPool.chunkSize
         val restEnd = pkgStart + pkgSize
 
-        // 收集需要改名的 key index（引用了已改名路径的 entry，或 style 类型全部 entry）
-        val keysToRename = HashSet<Int>()
+        // 先收集每个 key 引用的全部文件路径；仅当所有路径均在 pathMapping 中（即全部参与混淆）才改 entry 名。
+        val keyPaths = HashMap<Int, MutableSet<String>>()
+        val styleKeys = HashSet<Int>()
         val keyTypeNames = HashMap<Int, String>()
         val keyNewZipPaths = HashMap<Int, String>()
         var p = restStart
@@ -203,13 +207,15 @@ internal object ArscRewriter {
             val cSize = buf.getInt(p + 4)
             if (cSize <= 0 || p + cSize > restEnd) break
             if (cType == RES_TABLE_TYPE_TYPE) {
-                collectKeysFromType(
-                    arsc, p, cSize, valuePoolStrings, pathMapping, typePool.strings,
-                    keysToRename, keyTypeNames, keyNewZipPaths
+                collectPathsFromType(
+                    arsc, p, cSize, valuePoolStrings, typePool.strings,
+                    keyPaths, styleKeys, keyTypeNames
                 )
             }
             p += cSize
         }
+
+        val keysToRename = resolveKeysToRename(keyPaths, styleKeys, pathMapping, keyNewZipPaths)
 
         if (keysToRename.isEmpty()) {
             return PackageRewriteResult(arsc.copyOfRange(pkgStart, pkgStart + pkgSize), 0, 0, emptyMap())
@@ -221,38 +227,26 @@ internal object ArscRewriter {
             addAll(typePool.strings.filter { it.isNotEmpty() })
         }
 
-        // 凡有 entry 被改名的类型，同步短名化 type 字符串池；优先与 ZIP 新路径中的 type 目录名一致（如 uv）。
-        val typeMapping = LinkedHashMap<String, String>()
-        var typeChanged = 0
-        for (typeName in keyTypeNames.values.toSet()) {
-            if (typeName.isEmpty() || typeName in typeMapping) continue
-            val fromPath = keysToRename.asSequence()
-                .filter { keyTypeNames[it] == typeName }
-                .mapNotNull { keyNewZipPaths[it]?.let(ResourceMapping::obfuscatedNamesFromZipPath) }
-                .firstOrNull()
-            val newTypeName = if (fromPath != null) {
-                fromPath.first
-            } else {
-                var n: String
-                do {
-                    n = nameGen.next()
-                } while (n in usedNames)
-                n
-            }
-            if (newTypeName !in usedNames) usedNames.add(newTypeName)
-            typeMapping[typeName] = newTypeName
-            typeChanged++
-        }
-
-        val newTypeStrings = typePool.strings.map { typeMapping[it] ?: it }
-        val newTypePoolBytes = buildStringPool(
-            newTypeStrings,
-            typePool.styleOffsetsBytes,
-            typePool.styleDataBytes,
-            typePool.flags,
-            typePool.isUtf8,
-            typePool.styleCount
+        val typeMapping = resolveTypePoolRename(
+            keyPaths, keyTypeNames, typePool.strings, pathMapping, styleKeys
         )
+        val newTypeStrings = typePool.strings.map { typeMapping[it] ?: it }
+        var typeChanged = typeMapping.size
+        val typeStrBytes = if (typeChanged > 0) {
+            buildStringPool(
+                newTypeStrings,
+                typePool.styleOffsetsBytes,
+                typePool.styleDataBytes,
+                typePool.flags,
+                typePool.isUtf8,
+                typePool.styleCount
+            )
+        } else {
+            arsc.copyOfRange(
+                pkgStart + typeStringsOff,
+                pkgStart + typeStringsOff + typePool.chunkSize
+            )
+        }
 
         // 生成新 key 列表：保留原有顺序（index 不变），只替换指定 index 的字符串。
         val newKeyStrings = keyPool.strings.toMutableList()
@@ -276,8 +270,7 @@ internal object ArscRewriter {
             newKeyStrings[idx] = newName
             if (oldName != newName) {
                 val oldType = keyTypeNames[idx] ?: "res"
-                val newType = typeMapping[oldType] ?: oldType
-                nameMapping["$oldType/$oldName"] = "$newType/$newName"
+                nameMapping["$oldType/$oldName"] = "$oldType/$newName"
             }
             changed++
         }
@@ -296,18 +289,18 @@ internal object ArscRewriter {
         )
         val restBytes = arsc.copyOfRange(restStart, restEnd)
 
-        val newPkgSize = pkgHeaderSize + newTypePoolBytes.size + newKeyPoolBytes.size + restBytes.size
+        val newPkgSize = pkgHeaderSize + typeStrBytes.size + newKeyPoolBytes.size + restBytes.size
         val newPkg = ByteArray(newPkgSize)
         // 复制 header 并修正 size/偏移字段
         System.arraycopy(arsc, pkgStart, newPkg, 0, pkgHeaderSize)
         ByteBuffer.wrap(newPkg).order(ByteOrder.LITTLE_ENDIAN).apply {
             putInt(4, newPkgSize)
             putInt(268, pkgHeaderSize)                              // typeStrings
-            putInt(276, pkgHeaderSize + newTypePoolBytes.size)        // keyStrings
+            putInt(276, pkgHeaderSize + typeStrBytes.size)          // keyStrings
         }
 
         var off = pkgHeaderSize
-        System.arraycopy(newTypePoolBytes, 0, newPkg, off, newTypePoolBytes.size); off += newTypePoolBytes.size
+        System.arraycopy(typeStrBytes, 0, newPkg, off, typeStrBytes.size); off += typeStrBytes.size
         System.arraycopy(newKeyPoolBytes, 0, newPkg, off, newKeyPoolBytes.size); off += newKeyPoolBytes.size
         System.arraycopy(restBytes, 0, newPkg, off, restBytes.size)
 
@@ -315,20 +308,71 @@ internal object ArscRewriter {
     }
 
     /**
-     * 扫描一个 ResTable_type chunk：
-     * - `style` 类型：收集该 chunk 内所有 entry 的 key（含 COMPLEX/COMPACT）。
-     * - 其它类型：仅收集 Res_value.dataType==TYPE_STRING 且全局值池路径已改名的 simple entry。
+     * 仅当某资源类型下所有 entry 的文件路径都在混淆列表里，才把 type 池中的 `layout` 等改为 ZIP 短目录名（`adb`）。
+     * 同 type 若混有白名单路径，则保持原 type 名，仅通过全局值池区分 `res/layout/` 与 `res/adb/`。
      */
-    private fun collectKeysFromType(
+    private fun resolveTypePoolRename(
+        keyPaths: Map<Int, Set<String>>,
+        keyTypeNames: Map<Int, String>,
+        typePoolStrings: List<String>,
+        pathMapping: Map<String, String>,
+        styleKeys: Set<Int>
+    ): Map<String, String> {
+        val typeMapping = LinkedHashMap<String, String>()
+        for (typeName in typePoolStrings) {
+            if (typeName.isEmpty() || typeName == STYLE_TYPE_NAME) continue
+            val pathsForType = keyPaths.entries
+                .filter { (key, _) -> keyTypeNames[key] == typeName && key !in styleKeys }
+                .flatMap { it.value }
+                .toSet()
+            if (pathsForType.isEmpty()) continue
+            if (!pathsForType.all { ResourceMapping.isPathScheduledForObfuscation(pathMapping, it) }) {
+                continue
+            }
+            val shortDir = pathsForType.firstNotNullOfOrNull { path ->
+                ResourceMapping.lookupMappedZipPath(pathMapping, path)?.let {
+                    ResourceMapping.obfuscatedNamesFromZipPath(it)?.first
+                }
+            } ?: continue
+            typeMapping[typeName] = shortDir
+        }
+        return typeMapping
+    }
+
+    /**
+     * 汇总应改名的 key：style 全改；文件型 entry 仅当其关联的**全部**文件路径都在 [pathMapping] 中
+     * （白名单未改名的路径不在 mapping 里，对应 entry 保持原 key 名与 layout 等 type）。
+     */
+    private fun resolveKeysToRename(
+        keyPaths: Map<Int, Set<String>>,
+        styleKeys: Set<Int>,
+        pathMapping: Map<String, String>,
+        keyNewZipPaths: MutableMap<Int, String>
+    ): Set<Int> {
+        val result = HashSet<Int>(styleKeys)
+        for ((key, paths) in keyPaths) {
+            if (key in styleKeys) continue
+            if (paths.isEmpty()) continue
+            if (!paths.all { ResourceMapping.isPathScheduledForObfuscation(pathMapping, it) }) continue
+            result.add(key)
+            paths.firstNotNullOfOrNull { ResourceMapping.lookupMappedZipPath(pathMapping, it) }
+                ?.let { keyNewZipPaths[key] = it }
+        }
+        return result
+    }
+
+    /**
+     * 扫描 ResTable_type：记录每个 key 关联的文件路径；style 类型记入 [styleKeys]。
+     */
+    private fun collectPathsFromType(
         arsc: ByteArray,
         chunkStart: Int,
         chunkSize: Int,
         valuePoolStrings: List<String>,
-        pathMapping: Map<String, String>,
         typePoolStrings: List<String>,
-        out: HashSet<Int>,
-        keyTypeNames: MutableMap<Int, String>,
-        keyNewZipPaths: MutableMap<Int, String>
+        keyPaths: MutableMap<Int, MutableSet<String>>,
+        styleKeys: MutableSet<Int>,
+        keyTypeNames: MutableMap<Int, String>
     ) {
         val buf = ByteBuffer.wrap(arsc).order(ByteOrder.LITTLE_ENDIAN)
         val chunkHeaderSize = buf.getShort(chunkStart + 2).toInt() and 0xFFFF
@@ -376,7 +420,7 @@ internal object ArscRewriter {
             val entryFlags = buf.getShort(entryPos + 2).toInt() and 0xFFFF
             val key = buf.getInt(entryPos + 4)
             if (obfuscateAllEntries) {
-                out.add(key)
+                styleKeys.add(key)
                 typeName?.let { keyTypeNames[key] = it }
                 continue
             }
@@ -384,7 +428,6 @@ internal object ArscRewriter {
             if ((entryFlags and ENTRY_FLAG_COMPACT) != 0) continue
             if ((entryFlags and ENTRY_FLAG_COMPLEX) != 0) continue
 
-            // Res_value 紧跟在 ResTable_entry 之后
             val valPos = entryPos + entrySize
             if (valPos + 8 > chunkStart + chunkSize) continue
             val valType = buf.get(valPos + 3).toInt() and 0xFF
@@ -393,12 +436,8 @@ internal object ArscRewriter {
             val data = buf.getInt(valPos + 4)
             if (data < 0 || data >= valuePoolStrings.size) continue
             val s = valuePoolStrings[data]
-            val mapped = pathMapping[s] ?: pathMapping[s.removePrefix("base/")]
-            if (mapped != null && mapped != s) {
-                out.add(key)
-                typeName?.let { keyTypeNames[key] = it }
-                keyNewZipPaths[key] = mapped
-            }
+            keyPaths.getOrPut(key) { HashSet() }.add(s)
+            typeName?.let { keyTypeNames[key] = it }
         }
     }
 
