@@ -1,5 +1,5 @@
 name: GitHub Actions aabResPlugin
-run-name: ${{ github.actor }}  环境变量读取 🚀
+run-name: ${{ github.actor }}  代码更新通知测试 🚀
 on: [push]
 env:
   AUTHOR_NAME: "Primer"
