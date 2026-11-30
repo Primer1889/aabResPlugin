@@ -4,15 +4,17 @@ on: [push]
 jobs:
   Explore-GitHub-Actions:
     runs-on: self-hosted
+    defaults:
+      run:
+        shell: powershell -NoProfile -Command "Invoke-Expression (Get-Content -Raw -Encoding UTF8 '{0}')"
     steps:
-      - run: echo "🎉 该任务由 ${{ github.event_name }} 事件自动触发。"
-      - run: echo "🐧 当前任务正在 GitHub 托管的 ${{ runner.os }} 服务器上运行！"
-      - run: echo "🔎 当前分支为 ${{ github.ref }}，仓库为 ${{ github.repository }}。"
+      - run: echo "该任务由 ${{ github.event_name }} 事件自动触发。"
+      - run: echo "当前任务正在 ${{ runner.os }} 运行器上运行。"
+      - run: echo "当前分支为 ${{ github.ref }}，仓库为 ${{ github.repository }}。"
       - name: Check out repository code
         uses: actions/checkout@v6
-      - run: echo "💡 仓库 ${{ github.repository }} 已克隆到运行器。"
-      - run: echo "🖥️ 工作流已就绪，可以在运行器上测试代码。"
+      - run: echo "仓库 ${{ github.repository }} 已克隆到运行器。"
+      - run: echo "工作流已就绪，可以在运行器上测试代码。"
       - name: List files in the repository
-        run: |
-          ls ${{ github.workspace }}
-      - run: echo "🍏 当前任务状态为 ${{ job.status }}。"
+        run: ls ${{ github.workspace }}
+      - run: echo "当前任务状态为 ${{ job.status }}。"
