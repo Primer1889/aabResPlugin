@@ -11,6 +11,10 @@ jobs:
         shell: powershell -NoProfile -Command "Invoke-Expression (Get-Content -Raw -Encoding UTF8 '{0}')"
     steps:
       - run: echo "该任务创建作者是：${{ env.AUTHOR_NAME }}。"
+      - run: echo "env ACTION_KEY_JOK_PWD=${{ env.ACTION_KEY_JOK_PWD }}"
+      - run: echo "env ACTION_KEY_JOK_NAME=${{ env.ACTION_KEY_JOK_NAME }}"
+      - run: echo "vars ACTION_KEY_JOK_PWD=${{ vars.ACTION_KEY_JOK_PWD }}"
+      - run: echo "vars ACTION_KEY_JOK_NAME=${{ vars.ACTION_KEY_JOK_NAME }}"
       - run: echo "该任务由 ${{ github.event_name }} 事件自动触发。"
       - run: echo "当前任务正在 ${{ runner.os }} 运行器上运行。"
       - run: echo "当前分支为 ${{ github.ref }}，仓库为 ${{ github.repository }}。"
