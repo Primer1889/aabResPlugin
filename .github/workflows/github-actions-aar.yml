@@ -2,7 +2,7 @@ name: GitHub Actions aabResPlugin
 run-name: ${{ github.actor }} is testing out GitHub Actions 🚀
 on: [push]
 env:
-  AUTHOR_NAME: ""
+  AUTHOR_NAME: "Primer"
 jobs:
   Explore-GitHub-Actions:
     runs-on: self-hosted
