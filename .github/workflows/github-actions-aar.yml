@@ -1,6 +1,7 @@
 name: GitHub Actions aabResPlugin
 run-name: ${{ github.actor }} is testing out GitHub Actions 🚀
 on: [push]
+runs-on: self-hosted
 jobs:
   Explore-GitHub-Actions:
     runs-on: ubuntu-latest
