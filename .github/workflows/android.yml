@@ -85,30 +85,30 @@ jobs:
         RAW_SIGNING_PASSWORD: ${{ secrets.SIGNING_IN_MEMORY_KEY_PASSWORD }}
       run: |
         if ([string]::IsNullOrWhiteSpace($env:ORG_GRADLE_PROJECT_mavenCentralUsername) -or [string]::IsNullOrWhiteSpace($env:ORG_GRADLE_PROJECT_mavenCentralPassword)) {
-          throw "MAVEN_CENTRAL_USERNAME / MAVEN_CENTRAL_PASSWORD 为空。请加到 Environment Github Action。"
+          throw "MAVEN_CENTRAL_USERNAME or MAVEN_CENTRAL_PASSWORD is empty."
         }
         $key = $env:RAW_SIGNING_KEY
         if ([string]::IsNullOrWhiteSpace($key)) {
-          throw "SIGNING_IN_MEMORY_KEY 为空。请加到 Environment Github Action，内容必须是私钥全文。"
+          throw "SIGNING_IN_MEMORY_KEY is empty."
         }
         if ($key.Contains('\n') -and ($key -notmatch '(?m)^-----BEGIN')) {
           $key = $key.Replace('\n', "`n")
         }
         $key = (($key -replace "`r`n", "`n") -replace "`r", "`n").Trim()
         if ($key -notmatch 'BEGIN PGP PRIVATE KEY BLOCK') {
-          throw "SIGNING_IN_MEMORY_KEY 不是私钥。记事本打开应看到 BEGIN PGP PRIVATE KEY BLOCK。不要用「导出」（那是公钥），要用「备份私钥」。"
+          throw "SIGNING_IN_MEMORY_KEY is not a private key. Expect BEGIN PGP PRIVATE KEY BLOCK."
         }
         if ($key.Length -lt 200) {
-          throw "SIGNING_IN_MEMORY_KEY 太短，Windows 可能截断了换行。请把私钥改成一行，换行写成 \n 后再保存 Secret。"
+          throw "SIGNING_IN_MEMORY_KEY is too short. Store the key as one line using \n for newlines."
         }
         $keyId = ($env:RAW_SIGNING_KEY_ID -replace '\s', '').Trim()
         if ([string]::IsNullOrWhiteSpace($keyId)) {
-          throw "SIGNING_IN_MEMORY_KEY_ID 为空，应填密钥 ID（去掉空格，例如 E53D17A787CC74E7）。"
+          throw "SIGNING_IN_MEMORY_KEY_ID is empty."
         }
         $env:ORG_GRADLE_PROJECT_signingInMemoryKey = $key
         $env:ORG_GRADLE_PROJECT_signingInMemoryKeyId = $keyId
-        $env:ORG_GRADLE_PROJECT_signingInMemoryKeyPassword = "$($env:RAW_SIGNING_PASSWORD)"
-        Write-Host "PGP key length=$($key.Length) keyId=$keyId"
+        $env:ORG_GRADLE_PROJECT_signingInMemoryKeyPassword = $env:RAW_SIGNING_PASSWORD
+        Write-Host ("PGP key length={0} keyId={1}" -f $key.Length, $keyId)
         gradle publishAndReleaseToMavenCentral --no-configuration-cache
 
     - name: Commit version bump
