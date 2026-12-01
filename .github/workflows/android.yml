@@ -4,16 +4,29 @@ run-name: 插件发布到 maven central🚀
 on:
   push:
     branches: [ "master" ]
-  pull_request:
-    branches: [ "master" ]
+    paths:
+      - "resguard-plugin/**"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: maven-central-publish
+  cancel-in-progress: false
+
+permissions:
+  contents: write
 
 jobs:
-  build:
-
+  publish:
+    if: ${{ github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]') }}
     runs-on: self-hosted
+    defaults:
+      run:
+        working-directory: resguard-plugin
 
     steps:
     - uses: actions/checkout@v4
+
     - name: set up JDK 17
       uses: actions/setup-java@v4
       with:
@@ -26,10 +39,56 @@ jobs:
       with:
         gradle-version: '8.11.1'
 
-    - name: Set ANDROID_HOME
+    - name: Bump patch version
+      working-directory: .
       run: |
-        "ANDROID_HOME=$env:LOCALAPPDATA\Android\Sdk" | Add-Content $env:GITHUB_ENV
-        "ANDROID_SDK_ROOT=$env:LOCALAPPDATA\Android\Sdk" | Add-Content $env:GITHUB_ENV
+        $utf8 = New-Object System.Text.UTF8Encoding $false
+        $buildFile = (Resolve-Path "resguard-plugin/build.gradle.kts").Path
+        $text = [System.IO.File]::ReadAllText($buildFile, $utf8)
+        if ($text -notmatch 'version = "(\d+)\.(\d+)\.(\d+)"') {
+          throw "Cannot find version in resguard-plugin/build.gradle.kts"
+        }
+        $oldVersion = "{0}.{1}.{2}" -f [int]$Matches[1], [int]$Matches[2], [int]$Matches[3]
+        $newVersion = "{0}.{1}.{2}" -f [int]$Matches[1], [int]$Matches[2], ([int]$Matches[3] + 1)
+        $text = $text.Replace("version = `"$oldVersion`"", "version = `"$newVersion`"")
+        [System.IO.File]::WriteAllText($buildFile, $text, $utf8)
 
-    - name: Build with Gradle
+        $appFile = (Resolve-Path "app/build.gradle.kts").Path
+        $app = [System.IO.File]::ReadAllText($appFile, $utf8)
+        $app = $app.Replace("id(`"io.github.primer1889`") version `"$oldVersion`"", "id(`"io.github.primer1889`") version `"$newVersion`"")
+        [System.IO.File]::WriteAllText($appFile, $app, $utf8)
+
+        $readmeFile = (Resolve-Path "README.md").Path
+        $readme = [System.IO.File]::ReadAllText($readmeFile, $utf8)
+        $readme = $readme.Replace($oldVersion, $newVersion)
+        [System.IO.File]::WriteAllText($readmeFile, $readme, $utf8)
+
+        "PLUGIN_VERSION=$newVersion" | Add-Content $env:GITHUB_ENV
+        Write-Host "Bumped $oldVersion -> $newVersion"
+
+    - name: Build plugin
       run: gradle build
+
+    - name: Upload plugin artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: resguard-plugin
+        path: resguard-plugin/build/libs/*.jar
+
+    - name: Publish to Maven Central
+      env:
+        ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+        ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+        ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_IN_MEMORY_KEY }}
+        ORG_GRADLE_PROJECT_signingInMemoryKeyId: ${{ secrets.SIGNING_IN_MEMORY_KEY_ID }}
+        ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_IN_MEMORY_KEY_PASSWORD }}
+      run: gradle publishAndReleaseToMavenCentral --no-configuration-cache
+
+    - name: Commit version bump
+      working-directory: .
+      run: |
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git add resguard-plugin/build.gradle.kts app/build.gradle.kts README.md
+        git commit -m "chore: release resguard-plugin ${{ env.PLUGIN_VERSION }} [skip ci]"
+        git push
