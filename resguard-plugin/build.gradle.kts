@@ -60,11 +60,6 @@ val pomScmUrl = "https://github.com/Primer1889/aabResPlugin"
 mavenPublishing {
     publishToMavenCentral(automaticRelease = false)
     signAllPublications()
-}
-
-signing {
-    useGpgCmd()
-}
 
     pom {
         name.set(pomName)
@@ -88,6 +83,10 @@ signing {
             url.set(pomScmUrl)
         }
     }
+}
+
+signing {
+    useGpgCmd()
 }
 
 publishing {
