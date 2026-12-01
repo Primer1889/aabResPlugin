@@ -96,6 +96,11 @@ jobs:
         }
         $key = (($key -replace "`r`n", "`n") -replace "`r", "`n").Trim()
         if ($key -notmatch 'BEGIN PGP PRIVATE KEY BLOCK') {
+          $kind = "unknown"
+          if ($key -match 'BEGIN PGP PUBLIC KEY BLOCK') { $kind = "PUBLIC key (wrong)" }
+          elseif ($key -match 'BEGIN PGP MESSAGE') { $kind = "encrypted MESSAGE (wrong)" }
+          elseif ($key -match 'BEGIN PGP') { $kind = "other PGP block" }
+          Write-Host ("SIGNING_IN_MEMORY_KEY kind={0} length={1}" -f $kind, $key.Length)
           throw "SIGNING_IN_MEMORY_KEY is not a private key. Expect BEGIN PGP PRIVATE KEY BLOCK."
         }
         if ($key.Length -lt 200) {
