@@ -80,41 +80,33 @@ jobs:
       env:
         ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
         ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
-        RAW_SIGNING_KEY: ${{ secrets.SIGNING_IN_MEMORY_KEY }}
         RAW_SIGNING_KEY_ID: ${{ secrets.SIGNING_IN_MEMORY_KEY_ID }}
         RAW_SIGNING_PASSWORD: ${{ secrets.SIGNING_IN_MEMORY_KEY_PASSWORD }}
       run: |
         if ([string]::IsNullOrWhiteSpace($env:ORG_GRADLE_PROJECT_mavenCentralUsername) -or [string]::IsNullOrWhiteSpace($env:ORG_GRADLE_PROJECT_mavenCentralPassword)) {
           throw "MAVEN_CENTRAL_USERNAME or MAVEN_CENTRAL_PASSWORD is empty."
         }
-        $key = $env:RAW_SIGNING_KEY
-        if ([string]::IsNullOrWhiteSpace($key)) {
-          throw "SIGNING_IN_MEMORY_KEY is empty."
-        }
-        if ($key.Contains('\n') -and ($key -notmatch '(?m)^-----BEGIN')) {
-          $key = $key.Replace('\n', "`n")
-        }
-        $key = (($key -replace "`r`n", "`n") -replace "`r", "`n").Trim()
-        if ($key -notmatch 'BEGIN PGP PRIVATE KEY BLOCK') {
-          $kind = "unknown"
-          if ($key -match 'BEGIN PGP PUBLIC KEY BLOCK') { $kind = "PUBLIC key (wrong)" }
-          elseif ($key -match 'BEGIN PGP MESSAGE') { $kind = "encrypted MESSAGE (wrong)" }
-          elseif ($key -match 'BEGIN PGP') { $kind = "other PGP block" }
-          Write-Host ("SIGNING_IN_MEMORY_KEY kind={0} length={1}" -f $kind, $key.Length)
-          throw "SIGNING_IN_MEMORY_KEY is not a private key. Expect BEGIN PGP PRIVATE KEY BLOCK."
-        }
-        if ($key.Length -lt 200) {
-          throw "SIGNING_IN_MEMORY_KEY is too short. Store the key as one line using \n for newlines."
-        }
         $keyId = ($env:RAW_SIGNING_KEY_ID -replace '\s', '').Trim()
         if ([string]::IsNullOrWhiteSpace($keyId)) {
           throw "SIGNING_IN_MEMORY_KEY_ID is empty."
         }
-        $env:ORG_GRADLE_PROJECT_signingInMemoryKey = $key
-        $env:ORG_GRADLE_PROJECT_signingInMemoryKeyId = $keyId
-        $env:ORG_GRADLE_PROJECT_signingInMemoryKeyPassword = $env:RAW_SIGNING_PASSWORD
-        Write-Host ("PGP key length={0} keyId={1}" -f $key.Length, $keyId)
-        gradle publishAndReleaseToMavenCentral --no-configuration-cache
+        $gpg = (Get-Command gpg.exe -ErrorAction SilentlyContinue).Source
+        if (-not $gpg) {
+          $candidates = @(
+            "D:\software\GnuPG\bin\gpg.exe",
+            "C:\Program Files\GnuPG\bin\gpg.exe",
+            "C:\Program Files (x86)\GnuPG\bin\gpg.exe"
+          )
+          $gpg = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+        }
+        if (-not $gpg) {
+          throw "gpg.exe not found. Install Gpg4win and keep Kleopatra key on this machine."
+        }
+        [Environment]::SetEnvironmentVariable("ORG_GRADLE_PROJECT_signing.gnupg.executable", $gpg)
+        [Environment]::SetEnvironmentVariable("ORG_GRADLE_PROJECT_signing.gnupg.keyName", $keyId)
+        [Environment]::SetEnvironmentVariable("ORG_GRADLE_PROJECT_signing.gnupg.passphrase", $env:RAW_SIGNING_PASSWORD)
+        Write-Host ("Using gpg=$gpg keyId=$keyId")
+        gradle publishAndReleaseToMavenCentral --no-configuration-cache "-Psigning.gnupg.executable=$gpg" "-Psigning.gnupg.keyName=$keyId"
 
     - name: Commit version bump
       working-directory: .

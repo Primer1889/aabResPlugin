@@ -3,6 +3,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     kotlin("jvm") version "2.1.20"
     `java-gradle-plugin`
+    signing
     id("com.vanniktech.maven.publish") version "0.34.0"
 }
 
@@ -59,6 +60,11 @@ val pomScmUrl = "https://github.com/Primer1889/aabResPlugin"
 mavenPublishing {
     publishToMavenCentral(automaticRelease = false)
     signAllPublications()
+}
+
+signing {
+    useGpgCmd()
+}
 
     pom {
         name.set(pomName)
