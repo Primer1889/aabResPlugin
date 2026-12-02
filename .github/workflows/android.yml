@@ -3,7 +3,7 @@ run-name: 插件发布到 maven central🚀
 
 on:
   push:
-    branches: [ "master" ]
+    branches: [ "dev_1202" ]
     paths:
       - "resguard-plugin/**"
       - ".github/workflows/android.yml"
@@ -19,7 +19,7 @@ permissions:
 jobs:
   publish:
     if: ${{ github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]') }}
-    runs-on: self-hosted
+    runs-on: ubuntu-latest
     environment: "Github Action"
     defaults:
       run:
