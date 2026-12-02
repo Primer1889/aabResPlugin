@@ -43,29 +43,35 @@ jobs:
     - name: Bump patch version
       working-directory: .
       run: |
-        $utf8 = New-Object System.Text.UTF8Encoding $false
-        $buildFile = (Resolve-Path "resguard-plugin/build.gradle.kts").Path
-        $text = [System.IO.File]::ReadAllText($buildFile, $utf8)
-        if ($text -notmatch 'version = "(\d+)\.(\d+)\.(\d+)"') {
-          throw "Cannot find version in resguard-plugin/build.gradle.kts"
-        }
-        $oldVersion = "{0}.{1}.{2}" -f [int]$Matches[1], [int]$Matches[2], [int]$Matches[3]
-        $newVersion = "{0}.{1}.{2}" -f [int]$Matches[1], [int]$Matches[2], ([int]$Matches[3] + 1)
-        $text = $text.Replace("version = `"$oldVersion`"", "version = `"$newVersion`"")
-        [System.IO.File]::WriteAllText($buildFile, $text, $utf8)
+        python3 - <<'PY'
+        import os
+        import re
+        from pathlib import Path
 
-        $appFile = (Resolve-Path "app/build.gradle.kts").Path
-        $app = [System.IO.File]::ReadAllText($appFile, $utf8)
-        $app = $app.Replace("id(`"io.github.primer1889`") version `"$oldVersion`"", "id(`"io.github.primer1889`") version `"$newVersion`"")
-        [System.IO.File]::WriteAllText($appFile, $app, $utf8)
-
-        $readmeFile = (Resolve-Path "README.md").Path
-        $readme = [System.IO.File]::ReadAllText($readmeFile, $utf8)
-        $readme = $readme.Replace($oldVersion, $newVersion)
-        [System.IO.File]::WriteAllText($readmeFile, $readme, $utf8)
-
-        "PLUGIN_VERSION=$newVersion" | Add-Content $env:GITHUB_ENV
-        Write-Host "Bumped $oldVersion -> $newVersion"
+        root = Path(".")
+        build_path = root / "resguard-plugin/build.gradle.kts"
+        build = build_path.read_text(encoding="utf-8")
+        match = re.search(r'version = "(\d+)\.(\d+)\.(\d+)"', build)
+        if not match:
+            raise SystemExit("Cannot find version in resguard-plugin/build.gradle.kts")
+        old = f"{match.group(1)}.{match.group(2)}.{match.group(3)}"
+        new = f"{match.group(1)}.{match.group(2)}.{int(match.group(3)) + 1}"
+        build_path.write_text(build.replace(f'version = "{old}"', f'version = "{new}"', 1), encoding="utf-8")
+        app_path = root / "app/build.gradle.kts"
+        app = app_path.read_text(encoding="utf-8")
+        app_path.write_text(
+            app.replace(
+                f'id("io.github.primer1889") version "{old}"',
+                f'id("io.github.primer1889") version "{new}"',
+            ),
+            encoding="utf-8",
+        )
+        readme_path = root / "README.md"
+        readme_path.write_text(readme_path.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
+        with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
+            env_file.write(f"PLUGIN_VERSION={new}\n")
+        print(f"Bumped {old} -> {new}")
+        PY
 
     - name: Build plugin
       run: gradle build
@@ -80,33 +86,35 @@ jobs:
       env:
         ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
         ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
-        RAW_SIGNING_KEY_ID: ${{ secrets.SIGNING_IN_MEMORY_KEY_ID }}
-        RAW_SIGNING_PASSWORD: ${{ secrets.SIGNING_IN_MEMORY_KEY_PASSWORD }}
+        SIGNING_KEY: ${{ secrets.SIGNING_IN_MEMORY_KEY }}
+        SIGNING_KEY_ID: ${{ secrets.SIGNING_IN_MEMORY_KEY_ID }}
+        SIGNING_PASSWORD: ${{ secrets.SIGNING_IN_MEMORY_KEY_PASSWORD }}
       run: |
-        if ([string]::IsNullOrWhiteSpace($env:ORG_GRADLE_PROJECT_mavenCentralUsername) -or [string]::IsNullOrWhiteSpace($env:ORG_GRADLE_PROJECT_mavenCentralPassword)) {
-          throw "MAVEN_CENTRAL_USERNAME or MAVEN_CENTRAL_PASSWORD is empty."
-        }
-        $keyId = ($env:RAW_SIGNING_KEY_ID -replace '\s', '').Trim()
-        if ([string]::IsNullOrWhiteSpace($keyId)) {
-          throw "SIGNING_IN_MEMORY_KEY_ID is empty."
-        }
-        $gpg = (Get-Command gpg.exe -ErrorAction SilentlyContinue).Source
-        if (-not $gpg) {
-          $candidates = @(
-            "D:\software\GnuPG\bin\gpg.exe",
-            "C:\Program Files\GnuPG\bin\gpg.exe",
-            "C:\Program Files (x86)\GnuPG\bin\gpg.exe"
-          )
-          $gpg = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
-        }
-        if (-not $gpg) {
-          throw "gpg.exe not found. Install Gpg4win and keep Kleopatra key on this machine."
-        }
-        [Environment]::SetEnvironmentVariable("ORG_GRADLE_PROJECT_signing.gnupg.executable", $gpg)
-        [Environment]::SetEnvironmentVariable("ORG_GRADLE_PROJECT_signing.gnupg.keyName", $keyId)
-        [Environment]::SetEnvironmentVariable("ORG_GRADLE_PROJECT_signing.gnupg.passphrase", $env:RAW_SIGNING_PASSWORD)
-        Write-Host ("Using gpg=$gpg keyId=$keyId")
-        gradle publishAndReleaseToMavenCentral --no-configuration-cache "-Psigning.gnupg.executable=$gpg" "-Psigning.gnupg.keyName=$keyId"
+        set -euo pipefail
+        if [ -z "${ORG_GRADLE_PROJECT_mavenCentralUsername}" ] || [ -z "${ORG_GRADLE_PROJECT_mavenCentralPassword}" ]; then
+          echo "MAVEN_CENTRAL_USERNAME or MAVEN_CENTRAL_PASSWORD is empty." >&2
+          exit 1
+        fi
+        key_id=$(printf '%s' "$SIGNING_KEY_ID" | tr -d '[:space:]')
+        if [ -z "$key_id" ]; then
+          echo "SIGNING_IN_MEMORY_KEY_ID is empty." >&2
+          exit 1
+        fi
+        if [ -z "$SIGNING_KEY" ]; then
+          echo "SIGNING_IN_MEMORY_KEY is empty." >&2
+          exit 1
+        fi
+        export GNUPGHOME="$RUNNER_TEMP/gnupg"
+        mkdir -p "$GNUPGHOME"
+        chmod 700 "$GNUPGHOME"
+        printf '%s' "$SIGNING_KEY" | sed 's/\\n/\n/g' | gpg --batch --import
+        gpg --list-secret-keys --keyid-format LONG "$key_id" >/dev/null
+        echo "Using gpg keyId=$key_id"
+        env "ORG_GRADLE_PROJECT_signing.gnupg.passphrase=$SIGNING_PASSWORD" \
+          gradle publishAndReleaseToMavenCentral --no-configuration-cache \
+          "-Psigning.gnupg.executable=gpg" \
+          "-Psigning.gnupg.keyName=$key_id" \
+          "-Psigning.gnupg.homeDir=$GNUPGHOME"
 
     - name: Commit version bump
       working-directory: .
