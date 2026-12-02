@@ -1,5 +1,5 @@
 name: Android CI
-run-name: 插件发布到 maven central🚀
+run-name: Linux 发布 🚀
 
 on:
   push:
@@ -107,8 +107,17 @@ jobs:
         export GNUPGHOME="$RUNNER_TEMP/gnupg"
         mkdir -p "$GNUPGHOME"
         chmod 700 "$GNUPGHOME"
-        printf '%s' "$SIGNING_KEY" | sed 's/\\n/\n/g' | gpg --batch --import
+        printf '%s\n' "allow-loopback-pinentry" > "$GNUPGHOME/gpg-agent.conf"
+        printf '%s\n' "pinentry-mode loopback" "batch" "no-tty" > "$GNUPGHOME/gpg.conf"
+        printf '%s' "$SIGNING_KEY" | sed 's/\\n/\n/g' | gpg --batch --yes --pinentry-mode loopback --import
+        gpgconf --kill gpg-agent || true
         gpg --list-secret-keys --keyid-format LONG "$key_id" >/dev/null
+        printf 'sign-check' > "$RUNNER_TEMP/gpg-test.txt"
+        if [ -n "$SIGNING_PASSWORD" ]; then
+          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --local-user "$key_id" --output "$RUNNER_TEMP/gpg-test.sig" --sign "$RUNNER_TEMP/gpg-test.txt" <<< "$SIGNING_PASSWORD"
+        else
+          gpg --batch --yes --pinentry-mode loopback --local-user "$key_id" --output "$RUNNER_TEMP/gpg-test.sig" --sign "$RUNNER_TEMP/gpg-test.txt"
+        fi
         echo "Using gpg keyId=$key_id"
         env "ORG_GRADLE_PROJECT_signing.gnupg.passphrase=$SIGNING_PASSWORD" \
           gradle publishAndReleaseToMavenCentral --no-configuration-cache \
