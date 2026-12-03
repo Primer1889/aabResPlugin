@@ -4,16 +4,27 @@ Gradle Settings 插件。构建时按前缀丢掉日志行，命令行和 Androi
 
 不调用 AGP API。Gradle 7.5+（对应 AGP 7.4+）和 Gradle 8（AGP 8）用同一套日志挂钩，已在 AGP 7.x、8.x 上验证。
 
-插件 ID：`com.vimedia.plugin.logfilter`  
+插件 ID：`io.github.primer1889.logfilter`  
+Maven 坐标：`io.github.primer1889:logfilter:1.0.3`  
 入口：`com.vimedia.plugin.log.LogWhitelistPlugin`
 
 ## 接入
 
-在使用方工程的 `settings.gradle.kts` 里应用。入口实现的是 `Plugin<Settings>`，配置阶段的日志也能滤到：
+插件发布在 Maven Central，没有发布到 Gradle Plugin Portal。在使用方工程的 `settings.gradle.kts` 里应用。入口实现的是 `Plugin<Settings>`，配置阶段的日志也能滤到。
+
+`pluginManagement.repositories` 需要能解析到 Maven Central，并且 `mavenCentral()` 要放在 `gradlePluginPortal()` 前面：
 
 ```kotlin
+pluginManagement {
+    repositories {
+        mavenCentral()
+        gradlePluginPortal()
+        google()
+    }
+}
+
 plugins {
-    id("com.vimedia.plugin.logfilter") version "1.0.1"
+    id("io.github.primer1889.logfilter") version "1.0.3"
 }
 ```
 
@@ -82,3 +93,13 @@ IDE 那一层只过滤、不计数，避免同一条日志在命令行和 IDE �
 `buildFinished` 回调里控制台经常已经不再接收输出，所以这里只把报告标记置上，不直接打印。等下一条真正送出去的日志——通常是 `BUILD SUCCESSFUL` / `BUILD FAILED`，或 `CONFIGURE SUCCESSFUL` / `CONFIGURE FAILED`——再写总结：当前前缀列表、过滤条数、能读到时附上 `com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION`。版本不是 7.x / 8.x 时追加一句「当前只验证过 AGP 7.x 和 8.x」。
 
 总结是一条合成的 `LogEvent`，级别 `QUIET`，类别名 `log-whitelist`。命令行路径把它交给 manager 的 broadcaster，这样它走原始输出，不会被自己刚换上的代理再滤一遍；broadcaster 为空时退回转给原始 listener。发送期间用 `ThreadLocal` 标记「正在自发日志」，这段时间内的 `onOutput` 直接转发。
+
+## 发布
+
+与 `resguard-plugin` 相同，使用 `com.vanniktech.maven.publish` 上传到 Maven Central 命名空间 `io.github.primer1889`。在 `logfilter` 目录执行：
+
+```bash
+gradle publishAndReleaseToMavenCentral
+```
+
+凭证和 GPG 不要写进仓库，配置见 `resguard-plugin/PUBLISHING.md`。推送到 `dev/loginfilter` 且改动落在 `logfilter/**` 时，`.github/workflows/logfilter.yml` 会把补丁版本加一后发布。

@@ -12,6 +12,7 @@ pluginManagement {
         }
     }
     includeBuild("resguard-plugin") // 本地调试插件源码时取消本行注释
+    includeBuild("logfilter")
 }
 
 dependencyResolutionManagement {

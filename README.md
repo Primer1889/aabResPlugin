@@ -151,6 +151,10 @@ string/vigame*
 
 按原名调用 `Resources.getIdentifier("vigame_health_title", "string", packageName)` 会失效。命中的文件型资源，条目名跟新文件名走。
 
+## logfilter
+
+同仓库的日志过滤插件，发布到同一个 Maven Central 命名空间。插件 ID 是 `io.github.primer1889.logfilter`，坐标和使用说明见 [logfilter/README.md](logfilter/README.md)。
+
 ## License
 
 MIT

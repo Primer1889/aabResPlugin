@@ -1,0 +1,126 @@
+name: Log Filter CI
+run-name: 发布 logfilter 到 Maven Central 🚀
+
+on:
+  push:
+    branches: [ "dev/loginfilter" ]
+    paths:
+      - "logfilter/**"
+      - ".github/workflows/logfilter.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: maven-central-publish
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    if: ${{ github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]') }}
+    runs-on: ubuntu-latest
+    environment: "Github Action"
+    defaults:
+      run:
+        working-directory: logfilter
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: set up JDK 17
+      uses: actions/setup-java@v4
+      with:
+        java-version: '17'
+        distribution: 'temurin'
+        cache: gradle
+
+    - name: Setup Gradle
+      uses: gradle/actions/setup-gradle@v4
+      with:
+        gradle-version: '8.11.1'
+
+    - name: Bump patch version
+      working-directory: .
+      run: |
+        python3 - <<'PY'
+        import os
+        import re
+        from pathlib import Path
+
+        root = Path(".")
+        build_path = root / "logfilter/build.gradle.kts"
+        build = build_path.read_text(encoding="utf-8")
+        match = re.search(r'version = "(\d+)\.(\d+)\.(\d+)"', build)
+        if not match:
+            raise SystemExit("Cannot find version in logfilter/build.gradle.kts")
+        old = f"{match.group(1)}.{match.group(2)}.{match.group(3)}"
+        new = f"{match.group(1)}.{match.group(2)}.{int(match.group(3)) + 1}"
+        build_path.write_text(build.replace(f'version = "{old}"', f'version = "{new}"', 1), encoding="utf-8")
+        readme_path = root / "logfilter/README.md"
+        readme_path.write_text(readme_path.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
+        with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
+            env_file.write(f"PLUGIN_VERSION={new}\n")
+        print(f"Bumped {old} -> {new}")
+        PY
+
+    - name: Build plugin
+      run: gradle build
+
+    - name: Upload plugin artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: logfilter
+        path: logfilter/build/libs/*.jar
+
+    - name: Publish to Maven Central
+      env:
+        ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+        ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+        SIGNING_KEY: ${{ secrets.SIGNING_IN_MEMORY_KEY }}
+        SIGNING_KEY_ID: ${{ secrets.SIGNING_IN_MEMORY_KEY_ID }}
+        SIGNING_PASSWORD: ${{ secrets.SIGNING_IN_MEMORY_KEY_PASSWORD }}
+      run: |
+        set -euo pipefail
+        if [ -z "${ORG_GRADLE_PROJECT_mavenCentralUsername}" ] || [ -z "${ORG_GRADLE_PROJECT_mavenCentralPassword}" ]; then
+          echo "MAVEN_CENTRAL_USERNAME or MAVEN_CENTRAL_PASSWORD is empty." >&2
+          exit 1
+        fi
+        key_id=$(printf '%s' "$SIGNING_KEY_ID" | tr -d '[:space:]')
+        if [ -z "$key_id" ]; then
+          echo "SIGNING_IN_MEMORY_KEY_ID is empty." >&2
+          exit 1
+        fi
+        if [ -z "$SIGNING_KEY" ]; then
+          echo "SIGNING_IN_MEMORY_KEY is empty." >&2
+          exit 1
+        fi
+        export GNUPGHOME="$RUNNER_TEMP/gnupg"
+        mkdir -p "$GNUPGHOME"
+        chmod 700 "$GNUPGHOME"
+        printf '%s\n' "allow-loopback-pinentry" > "$GNUPGHOME/gpg-agent.conf"
+        printf '%s\n' "pinentry-mode loopback" "batch" "no-tty" > "$GNUPGHOME/gpg.conf"
+        printf '%s' "$SIGNING_KEY" | sed 's/\\n/\n/g' | gpg --batch --yes --pinentry-mode loopback --import
+        gpgconf --kill gpg-agent || true
+        gpg --list-secret-keys --keyid-format LONG "$key_id" >/dev/null
+        printf 'sign-check' > "$RUNNER_TEMP/gpg-test.txt"
+        if [ -n "$SIGNING_PASSWORD" ]; then
+          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --local-user "$key_id" --output "$RUNNER_TEMP/gpg-test.sig" --sign "$RUNNER_TEMP/gpg-test.txt" <<< "$SIGNING_PASSWORD"
+        else
+          gpg --batch --yes --pinentry-mode loopback --local-user "$key_id" --output "$RUNNER_TEMP/gpg-test.sig" --sign "$RUNNER_TEMP/gpg-test.txt"
+        fi
+        echo "Using gpg keyId=$key_id"
+        env "ORG_GRADLE_PROJECT_signing.gnupg.passphrase=$SIGNING_PASSWORD" \
+          gradle publishAndReleaseToMavenCentral --no-configuration-cache \
+          "-Psigning.gnupg.executable=gpg" \
+          "-Psigning.gnupg.keyName=$key_id" \
+          "-Psigning.gnupg.homeDir=$GNUPGHOME"
+
+    - name: Commit version bump
+      working-directory: .
+      run: |
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git add logfilter/build.gradle.kts logfilter/README.md
+        git commit -m "chore: release logfilter ${{ env.PLUGIN_VERSION }} [skip ci]"
+        git push
