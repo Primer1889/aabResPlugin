@@ -56,7 +56,7 @@ class AabResourceTableRewriterStyleTest {
         assertEquals("a", entryName)
         val mappingSink = StringBuilder()
         registry.appendToMappingSink(mappingSink)
-        assertEquals("## mappings\nstyle/Theme.App -> style/a\n", mappingSink.toString())
+        assertEquals("## res 文件名映射\nstyle/Theme.App -> style/a\n", mappingSink.toString())
     }
 
     @Test

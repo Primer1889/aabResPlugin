@@ -10,7 +10,8 @@ import org.gradle.api.logging.Logger
  *    "Module 'base' contains resource files that are not referenced from the resource table"。
  * 2. 重写 `Entry.name`：
  *    - 至少有一个 configValue 引用了已改名文件路径的 Entry（文件型资源）；
- *    - `Type.name == "style"` 下的全部 Entry（values 内联 style，无 FileReference）。
+ *    - `Type.name == "style"` 下的全部 Entry（values 内联 style，无 FileReference）；
+ *    - `Type.name == "id"` 且条目名命中 [idObfuscatePatterns] 的 Entry。只改名称，不改 entry id。
  *    bundletool 生成的 APK `resources.arsc` 中 Name 字段会与短名对齐。
  *
  * resources.pb 是 aapt2 生成的 protobuf 资源索引表
@@ -21,6 +22,7 @@ import org.gradle.api.logging.Logger
 internal object AabResourceTableRewriter : ResObfuscator.Hook {
 
     private const val STYLE_TYPE_NAME = "style"
+    private const val ID_TYPE_NAME = "id"
 
     override fun rewriteEntry(
         entryName: String,
@@ -42,15 +44,18 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
         mapping: Map<String, String>,
         mappingSink: StringBuilder,
         logger: Logger,
-        mappingRegistry: ResourceMappingRegistry? = null
+        mappingRegistry: ResourceMappingRegistry? = null,
+        idObfuscatePatterns: List<String> = emptyList()
     ): ByteArray? {
         val strippedMapping = BundlePathMapping.stripForResourceTable(mapping, tableEntryPath)
+        val idMatcher = IdNameMatcher(idObfuscatePatterns)
 
         val table = Resources.ResourceTable.parseFrom(rawBytes)
         val builder = table.toBuilder()
 
         var pathUpdated = 0
         var nameUpdated = 0
+        var idUpdated = 0
         val nameMapping = LinkedHashMap<String, String>()
 
         for (pi in 0 until builder.packageCount) {
@@ -69,7 +74,7 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
 
             for (ti in 0 until pkg.typeCount) {
                 val type = pkg.getTypeBuilder(ti)
-                val obfuscateStyleType = ti in styleTypeIndices
+                val obfuscateStyleType = ti in styleTypeIndices && !isIdTypeName(type.name)
                 for (ei in 0 until type.entryCount) {
                     val entry = type.getEntryBuilder(ei)
 
@@ -87,7 +92,8 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
                     val sampleNewZipPath = entryFilePaths.firstNotNullOfOrNull {
                         ResourceMapping.lookupMappedZipPath(strippedMapping, it)
                     }
-                    val renameEntryName = obfuscateStyleType ||
+                    val obfuscateId = isIdTypeName(type.name) && idMatcher.matches(entry.name)
+                    val renameEntryName = obfuscateId || obfuscateStyleType ||
                         (entryFilePaths.isNotEmpty() &&
                             entryFilePaths.all {
                                 ResourceMapping.isPathScheduledForObfuscation(strippedMapping, it)
@@ -95,9 +101,13 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
 
                     if (renameEntryName) {
                         val oldName = entry.name
-                        val typeLabel = type.name.ifEmpty { STYLE_TYPE_NAME }
+                        val typeLabel = when {
+                            obfuscateId -> ID_TYPE_NAME
+                            type.name.isNotEmpty() -> type.name
+                            else -> STYLE_TYPE_NAME
+                        }
                         // style 无独立文件路径语义，即使引用 values/*.xml 也勿用路径派生 entry 名
-                        val fromPath = if (obfuscateStyleType) {
+                        val fromPath = if (obfuscateStyleType || obfuscateId) {
                             null
                         } else {
                             sampleNewZipPath?.let(ResourceMapping::obfuscatedNamesFromZipPath)
@@ -117,10 +127,14 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
                         // 不修改 Type.name：同 type 下白名单条目须保持 layout/drawable 等逻辑类型名。
                         if (oldName != newName) {
                             nameMapping["$typeLabel/$oldName"] = "$typeLabel/$newName"
+                            if (obfuscateId) idUpdated++
                         }
                         nameUpdated++
                     }
                 }
+            }
+            if (nameMapping.isNotEmpty()) {
+                remapPackageReferences(pkg, nameMapping)
             }
         }
 
@@ -132,8 +146,8 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
         }
         mappingRegistry?.recordResourceNames(nameMapping)
         logger.lifecycle(
-            "[ResGuard] $tableEntryPath 同步更新：FileReference=$pathUpdated 个，Entry.name=$nameUpdated 个" +
-                "（pathMapping=${strippedMapping.size} 条）"
+            "[ResGuard] $tableEntryPath 同步更新：FileReference=$pathUpdated 个，Entry.name=$nameUpdated 个，" +
+                "资源 ID=$idUpdated 个（pathMapping=${strippedMapping.size} 条）"
         )
         return builder.build().toByteArray()
     }
@@ -161,6 +175,75 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
 
     private fun isStyleTypeName(name: String): Boolean =
         name.equals(STYLE_TYPE_NAME, ignoreCase = true)
+
+    private fun isIdTypeName(name: String): Boolean =
+        name.equals(ID_TYPE_NAME, ignoreCase = true)
+
+    /** 资源表内部的 Reference.name 与已改名的条目保持一致，数值 id 不动。 */
+    private fun remapPackageReferences(
+        pkg: Resources.Package.Builder,
+        nameMapping: Map<String, String>
+    ) {
+        for (ti in 0 until pkg.typeCount) {
+            val type = pkg.getTypeBuilder(ti)
+            for (ei in 0 until type.entryCount) {
+                val entry = type.getEntryBuilder(ei)
+                for (ci in 0 until entry.configValueCount) {
+                    remapValueReferences(entry.getConfigValueBuilder(ci).valueBuilder, nameMapping)
+                }
+            }
+        }
+    }
+
+    private fun remapValueReferences(value: Resources.Value.Builder, nameMapping: Map<String, String>) {
+        when {
+            value.hasItem() -> remapItemReferences(value.itemBuilder, nameMapping)
+            value.hasCompoundValue() -> remapCompoundReferences(value.compoundValueBuilder, nameMapping)
+        }
+    }
+
+    private fun remapItemReferences(item: Resources.Item.Builder, nameMapping: Map<String, String>) {
+        if (!item.hasRef() || item.ref.name.isEmpty()) return
+        val updated = ResourceNameLiterals.remapReferenceName(item.ref.name, nameMapping) ?: return
+        if (updated != item.ref.name) item.refBuilder.name = updated
+    }
+
+    private fun remapCompoundReferences(
+        cv: Resources.CompoundValue.Builder,
+        nameMapping: Map<String, String>
+    ) {
+        when {
+            cv.hasStyle() -> {
+                val style = cv.styleBuilder
+                if (style.hasParent() && style.parent.name.isNotEmpty()) {
+                    val updated = ResourceNameLiterals.remapReferenceName(style.parent.name, nameMapping)
+                    if (updated != null && updated != style.parent.name) style.parentBuilder.name = updated
+                }
+                for (i in 0 until style.entryCount) {
+                    val entry = style.getEntryBuilder(i)
+                    if (entry.hasKey() && entry.key.name.isNotEmpty()) {
+                        val updated = ResourceNameLiterals.remapReferenceName(entry.key.name, nameMapping)
+                        if (updated != null && updated != entry.key.name) entry.keyBuilder.name = updated
+                    }
+                    if (entry.hasItem()) remapItemReferences(entry.itemBuilder, nameMapping)
+                }
+            }
+            cv.hasArray() -> {
+                val array = cv.arrayBuilder
+                for (i in 0 until array.elementCount) {
+                    val element = array.getElementBuilder(i)
+                    if (element.hasItem()) remapItemReferences(element.itemBuilder, nameMapping)
+                }
+            }
+            cv.hasPlural() -> {
+                val plural = cv.pluralBuilder
+                for (i in 0 until plural.entryCount) {
+                    val entry = plural.getEntryBuilder(i)
+                    if (entry.hasItem()) remapItemReferences(entry.itemBuilder, nameMapping)
+                }
+            }
+        }
+    }
 
     private fun entryHasStyleValue(entry: Resources.Entry): Boolean {
         for (ci in 0 until entry.configValueCount) {

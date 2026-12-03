@@ -62,6 +62,7 @@ internal object ResObfuscator {
         enabled: Boolean,
         verbose: Boolean,
         whiteList: List<String>,
+        idObfuscateList: List<String> = emptyList(),
         input: File,
         output: File,
         mappingSink: StringBuilder,
@@ -145,8 +146,12 @@ internal object ResObfuscator {
         val pathMapping = mappingRegistry.pathMapping()
         val tablePayloadOverrides = HashMap<String, ByteArray>()
         val resourceIdRemap = LinkedHashMap<Int, Int>()
+        if (idObfuscateList.isNotEmpty()) {
+            logger.lifecycle("[ResGuard] 资源 ID 混淆规则: ${idObfuscateList.joinToString()}")
+        }
         preRewriteResourceTables(
-            input, pathMapping, mappingSink, logger, mappingRegistry, tablePayloadOverrides, resourceIdRemap
+            input, pathMapping, mappingSink, logger, mappingRegistry, tablePayloadOverrides,
+            resourceIdRemap, idObfuscateList
         )
 
         var hookRewritten = tablePayloadOverrides.size
@@ -253,7 +258,8 @@ internal object ResObfuscator {
         logger: Logger,
         mappingRegistry: ResourceMappingRegistry,
         tablePayloadOverrides: MutableMap<String, ByteArray>,
-        resourceIdRemap: MutableMap<Int, Int>
+        resourceIdRemap: MutableMap<Int, Int>,
+        idObfuscateList: List<String>
     ) {
         ZipFile(input).use { zf ->
             val iter = zf.entries()
@@ -265,12 +271,13 @@ internal object ResObfuscator {
                 when {
                     BundlePathMapping.isResourcesPb(oldName) -> {
                         AabResourceTableRewriter.rewriteResourcesPb(
-                            oldName, raw, pathMapping, mappingSink, logger, mappingRegistry
+                            oldName, raw, pathMapping, mappingSink, logger, mappingRegistry, idObfuscateList
                         )?.let { tablePayloadOverrides[oldName] = it }
                     }
                     BundlePathMapping.isResourcesArsc(oldName) -> {
                         ApkResourceTableRewriter.rewriteResourcesArsc(
-                            oldName, raw, pathMapping, mappingSink, logger, mappingRegistry, resourceIdRemap
+                            oldName, raw, pathMapping, mappingSink, logger, mappingRegistry,
+                            resourceIdRemap, idObfuscateList
                         )?.let { tablePayloadOverrides[oldName] = it }
                     }
                 }

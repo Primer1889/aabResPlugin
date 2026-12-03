@@ -58,7 +58,7 @@ internal object ProtoXmlRewriter {
             if (item.hasRef()) {
                 val ref = item.refBuilder
                 if (ref.name.isNotEmpty()) {
-                    val newName = remapRefName(ref.name, nameMapping)
+                    val newName = ResourceNameLiterals.remapReferenceName(ref.name, nameMapping)
                     if (newName != null && newName != ref.name) {
                         ref.name = newName
                         changed = true
@@ -67,22 +67,5 @@ internal object ProtoXmlRewriter {
             }
         }
         return changed
-    }
-
-    /** ref.name 可能为 "Theme.X" 或完整 "@style/Theme.X" */
-    private fun remapRefName(refName: String, nameMapping: Map<String, String>): String? {
-        val applied = ResourceNameLiterals.apply(refName, nameMapping)
-        if (applied != refName) return applied
-        for ((key, newKey) in nameMapping) {
-            val slash = key.indexOf('/')
-            if (slash <= 0) continue
-            val oldName = key.substring(slash + 1)
-            val (_, newName) = ResourceNameLiterals.resolveNewTypeAndName(
-                key.substring(0, slash),
-                newKey
-            )
-            if (refName == oldName) return newName
-        }
-        return null
     }
 }

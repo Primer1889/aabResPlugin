@@ -70,17 +70,52 @@ internal class ResourceMappingRegistry {
 
     fun size(): Int = entries.size
 
-    /** 写入 `## mappings` 区块（每个逻辑资源一行）。 */
+    /**
+     * 映射文件按三类分开：
+     * - `## res 路径映射`：资源目录，如 `res/layout -> res/a`
+     * - `## res 文件名映射`：资源文件；没有独立文件的条目（style）也写在这里
+     * - `## 资源 ID 映射`：`id/旧名 -> id/新名`
+     */
     fun appendToMappingSink(mappingSink: StringBuilder) {
-        if (entries.isEmpty()) return
-        mappingSink.appendLine("## mappings")
-        for ((logical, entry) in entries) {
-            val line = when {
-                entry.newZipPath != null -> "$logical -> ${entry.newZipPath}"
-                entry.xmlTarget != null -> "$logical -> ${entry.xmlTarget}"
-                else -> continue
+        if (entries.isEmpty() && pathIndex.isEmpty()) return
+
+        val pathPairs = LinkedHashMap<String, String>()
+        val fileLines = ArrayList<String>()
+        for ((oldPath, newPath) in pathIndex) {
+            val oldDir = parentDir(oldPath)
+            val newDir = parentDir(newPath)
+            if (oldDir != null && newDir != null) {
+                pathPairs.putIfAbsent(oldDir, newDir)
             }
-            mappingSink.appendLine(line)
+            fileLines += "$oldPath -> $newPath"
         }
+
+        val idLines = ArrayList<String>()
+        for ((logical, entry) in entries) {
+            val target = entry.xmlTarget ?: continue
+            when {
+                logical.startsWith("id/") -> idLines += "$logical -> $target"
+                entry.newZipPath == null -> fileLines += "$logical -> $target"
+            }
+        }
+
+        var wrote = false
+        fun section(title: String, lines: List<String>) {
+            if (lines.isEmpty()) return
+            if (wrote) mappingSink.appendLine()
+            mappingSink.appendLine(title)
+            for (line in lines) mappingSink.appendLine(line)
+            wrote = true
+        }
+        section("## res 路径映射", pathPairs.map { (oldDir, newDir) -> "$oldDir -> $newDir" })
+        section("## res 文件名映射", fileLines)
+        section("## 资源 ID 映射", idLines)
+    }
+
+    private fun parentDir(path: String): String? {
+        val normalized = path.replace('\\', '/')
+        val slash = normalized.lastIndexOf('/')
+        if (slash <= 0) return null
+        return normalized.substring(0, slash)
     }
 }

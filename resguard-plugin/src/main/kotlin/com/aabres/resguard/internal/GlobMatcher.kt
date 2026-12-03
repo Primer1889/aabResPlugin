@@ -70,3 +70,18 @@ internal class GlobMatcher(patterns: Collection<String>) {
         }
     }
 }
+
+/**
+ * 资源 ID 名称匹配。规则作用在条目名上，例如 `vigame*` 命中 `vigame_splash_container`。
+ * 也接受带类型前缀的写法 `id/vigame*`。
+ */
+internal class IdNameMatcher(patterns: Collection<String>) {
+
+    private val raw: List<String> = patterns.map { it.trim() }.filter { it.isNotEmpty() }
+    private val matcher = GlobMatcher(raw)
+
+    fun matches(entryName: String): Boolean {
+        if (raw.isEmpty() || entryName.isEmpty()) return false
+        return matcher.matches(entryName) || matcher.matches("id/$entryName")
+    }
+}

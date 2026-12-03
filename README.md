@@ -37,7 +37,7 @@ pluginManagement {
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
-    id("io.github.primer1889") version "1.0.5"
+    id("io.github.primer1889") version "1.0.9"
 }
 
 //插件配置
@@ -54,6 +54,10 @@ resGuard {
         "lib/**",
         "res/mipmap*/ic_launcher*",
         "res/drawable*/ic_launcher*"
+    )
+    // 命中的资源 ID 名称会被改成短名，例如 vigame_splash_container。数值 ID 不变。
+    idObfuscateList = setOf(
+        "vigame*"
     )
 }
 ```
@@ -86,12 +90,29 @@ app/build/outputs/resguard/<variantName>/apk-mapping.txt
 app/build/outputs/resguard/<variantName>/bundle-mapping.txt
 ```
 
+映射按三类分开：
+
+```
+## res 路径映射
+res/layout -> res/a
+
+## res 文件名映射
+res/layout/activity_main.xml -> res/a/b.xml
+style/Theme.App -> style/c
+
+## 资源 ID 映射
+id/vigame_splash_container -> id/d
+```
+
+`style` 这类没有独立文件的条目名称写在文件名映射里。
+
 ## 配置项说明
 
 | 字段 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
 | `enable` | `Boolean` | `true` | 是否启用资源混淆 |
-| `whiteList` | `Set<String>` | 内置启动图标默认项 | 资源混淆白名单 |
+| `whiteList` | `Set<String>` | 内置启动图标默认项 | 资源混淆白名单，命中的文件不改名 |
+| `idObfuscateList` | `Set<String>` | 空 | 资源 ID 名称混淆名单，命中的 `id` 才会改名 |
 | `verbose` | `Boolean` | `false` | 是否打印日志信息 |
 
 白名单通配符：
@@ -106,6 +127,15 @@ app/build/outputs/resguard/<variantName>/bundle-mapping.txt
 res/drawable*/ic_launcher*
 res/*/mtrl_*
 ```
+
+资源 ID 规则同样使用这些通配符，匹配的是 `R.id` 的名称，不是数值：
+
+```
+vigame*
+id/ad_*
+```
+
+`vigame*` 会把 `vigame_splash_container` 改成短名。混淆只改资源表和 XML 里的名称，`0x7f0a070e` 这种数值 ID 保持不变，所以 `findViewById(R.id.xxx)` 仍然有效。用 `Resources.getIdentifier("原名称", "id", packageName)` 按字符串查找的代码会失效。未写入 `idObfuscateList` 的 ID 保持原名。
 
 ## License
 

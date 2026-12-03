@@ -77,7 +77,7 @@ class ResObfuscatorBundleIntegrationTest {
             assertEquals("a", entryName)
 
             val mappingText = mappingSink.toString()
-            assertTrue(mappingText.contains("## mappings"))
+            assertTrue(mappingText.contains("## res 文件名映射"))
             assertEquals(1, ResourceMapping.countMappingLinesForLogical(mappingText, "style/Theme.AabResGuardDemo"))
             assertTrue(mappingText.contains("style/Theme.AabResGuardDemo -> style/a"))
         } finally {
@@ -218,15 +218,13 @@ class ResObfuscatorBundleIntegrationTest {
 
             val mappingText = mappingSink.toString()
             assertFalse(mappingText.contains("## resource names"))
-            assertEquals(1, ResourceMapping.countMappingLinesForLogical(mappingText, "drawable/icon"))
-            assertTrue(
-                "应仅输出带 base/res 的路径映射",
-                mappingText.contains("drawable/icon -> base/res/")
-            )
+            assertTrue(mappingText.contains("## res 路径映射"))
+            assertTrue(mappingText.contains("## res 文件名映射"))
+            val fileLines = mappingText.lines().filter { it.startsWith("base/res/drawable/icon.png -> ") }
+            assertEquals(1, fileLines.size)
             assertFalse(
                 "不应再单独输出 resources.pb 的 type/entry 短名行",
-                mappingText.contains("drawable/icon -> ") &&
-                    mappingText.lines().count { it.startsWith("drawable/icon ->") && !it.contains("base/res/") } > 0
+                mappingText.lines().any { it.startsWith("drawable/icon ->") }
             )
 
             val outTable = Resources.ResourceTable.parseFrom(readZipEntry(output, "base/resources.pb")!!)
@@ -234,8 +232,8 @@ class ResObfuscatorBundleIntegrationTest {
             val typeName = outTable.getPackage(0).getType(0).name
             assertFalse(entryName == "icon" && typeName == "drawable")
 
-            val mappingLine = mappingText.lines().first { it.startsWith("drawable/icon ->") }
-            val newZipPath = mappingLine.substringAfter(" -> ")
+            val newZipPath = fileLines.single().substringAfter(" -> ")
+            assertTrue(newZipPath.startsWith("base/res/"))
             val inner = newZipPath.removePrefix("base/res/")
             val newTypeDir = inner.substringBefore('/')
             val newFileBase = inner.substringAfter('/').substringBeforeLast('.')
@@ -298,7 +296,7 @@ class ResObfuscatorBundleIntegrationTest {
             )
             val outTable = Resources.ResourceTable.parseFrom(readZipEntry(output, "base/resources.pb")!!)
             assertEquals("a", outTable.getPackage(0).getType(0).getEntry(0).name)
-            assertTrue(mappingSink.contains("## mappings"))
+            assertTrue(mappingSink.contains("## res 文件名映射"))
             assertTrue(mappingSink.contains("style/Theme.AabResGuardDemo -> style/a"))
         } finally {
             input.delete()

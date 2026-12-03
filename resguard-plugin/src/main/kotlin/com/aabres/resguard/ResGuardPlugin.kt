@@ -13,7 +13,7 @@ import org.gradle.api.Project
  * - 兼容 AGP 7.x 和 AGP 8.x：基于稳定的 [AndroidComponentsExtension.onVariants]
  *   与 [SingleArtifact] 变体 API。
  * - 支持对 APK（[SingleArtifact.APK]）与 AAB（[SingleArtifact.BUNDLE]）产物做资源混淆。
- * - 通过 DSL [ResGuardExtension] 提供 `enable`、`whiteList`、`verbose` 三个配置项。
+ * - 通过 DSL [ResGuardExtension] 提供 `enable`、`whiteList`、`idObfuscateList`、`verbose`。
  *
  * 详细使用说明参见项目根目录下的 README.md。
  */
@@ -26,6 +26,7 @@ class ResGuardPlugin : Plugin<Project> {
                 enable.convention(true)
                 verbose.convention(false)
                 whiteList.convention(DEFAULT_WHITE_LIST)
+                idObfuscateList.convention(emptySet())
             }
 
         // 仅对 Android Application 模块生效
@@ -55,6 +56,7 @@ class ResGuardPlugin : Plugin<Project> {
                 task.guardEnabled.set(extension.enable)
                 task.verbose.set(extension.verbose)
                 task.whiteList.set(extension.whiteList)
+                task.idObfuscateList.set(extension.idObfuscateList)
                 task.variantName.set(variantName)
                 task.mappingFile.set(
                     project.layout.buildDirectory.file(
@@ -87,6 +89,7 @@ class ResGuardPlugin : Plugin<Project> {
                 task.guardEnabled.set(extension.enable)
                 task.verbose.set(extension.verbose)
                 task.whiteList.set(extension.whiteList)
+                task.idObfuscateList.set(extension.idObfuscateList)
                 task.variantName.set(variantName)
                 task.mappingFile.set(
                     project.layout.buildDirectory.file(

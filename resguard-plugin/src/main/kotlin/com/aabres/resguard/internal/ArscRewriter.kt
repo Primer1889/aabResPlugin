@@ -15,7 +15,8 @@ import java.nio.ByteOrder
  *    - 白名单 `layout` 混排时另建 `layout` typeId，已混淆条目用短目录 type。
  * 3. **key 字符串池**：仅对全部路径均参与混淆的 entry 改 Name；白名单保持原名。
  *    - 引用了已改名文件路径的 entry 会重命名；`style` 类型（COMPLEX）条目会整体重命名。
- *    其它 strings/colors/dimens/ids 仍保持原名，避免 `Resources.getIdentifier()` 误伤。
+ *    - `id` 类型里命中 [idObfuscatePatterns] 的条目改 Name。数值资源 ID（entry 下标）不变。
+ *    其它 strings/colors/dimens 仍保持原名，避免 `Resources.getIdentifier()` 误伤。
  *
  * 参考：
  * - AOSP `frameworks/base/libs/androidfw/include/ResourceTypes.h`
@@ -85,7 +86,11 @@ internal object ArscRewriter {
      *
      * @return 若未发生任何改动或格式异常则返回 null（调用方直接透传原字节）。
      */
-    fun rewrite(arsc: ByteArray, pathMapping: Map<String, String>): Result? {
+    fun rewrite(
+        arsc: ByteArray,
+        pathMapping: Map<String, String>,
+        idObfuscatePatterns: List<String> = emptyList()
+    ): Result? {
         if (arsc.size < 12) return null
         val buf = ByteBuffer.wrap(arsc).order(ByteOrder.LITTLE_ENDIAN)
 
@@ -139,7 +144,7 @@ internal object ArscRewriter {
                 packagesProcessed++
                 val pkgResult = rewritePackage(
                     arsc, pos, cSize,
-                    newValueStrings, pathMapping
+                    newValueStrings, pathMapping, idObfuscatePatterns
                 )
                 resultChunks += pkgResult.bytes
                 keyChanged += pkgResult.keyChanged
@@ -191,7 +196,8 @@ internal object ArscRewriter {
         pkgStart: Int,
         pkgSize: Int,
         valuePoolStrings: List<String>,
-        pathMapping: Map<String, String>
+        pathMapping: Map<String, String>,
+        idObfuscatePatterns: List<String>
     ): PackageRewriteResult {
         val packageId = ByteBuffer.wrap(arsc).order(ByteOrder.LITTLE_ENDIAN).getInt(pkgStart + 8)
         val buf = ByteBuffer.wrap(arsc).order(ByteOrder.LITTLE_ENDIAN)
@@ -225,6 +231,9 @@ internal object ArscRewriter {
         val styleKeys = HashSet<Int>()
         val keyTypeNames = HashMap<Int, String>()
         val keyNewZipPaths = HashMap<Int, String>()
+        val keyTypes = HashMap<Int, MutableSet<String>>()
+        val idKeys = HashSet<Int>()
+        val idKeyHasCompact = HashSet<Int>()
         var p = restStart
         while (p + 8 <= restEnd) {
             val cType = buf.getShort(p).toInt() and 0xFFFF
@@ -234,6 +243,10 @@ internal object ArscRewriter {
                 collectPathsFromType(
                     arsc, p, cSize, valuePoolStrings, typePool.strings,
                     keyPaths, styleKeys, keyTypeNames
+                )
+                collectKeyUsage(
+                    arsc, p, cSize, typePool.strings,
+                    keyTypes, idKeys, idKeyHasCompact
                 )
             }
             p += cSize
@@ -246,8 +259,11 @@ internal object ArscRewriter {
         )
         val needsTypeWork = typePlan.poolRenameByTypeId.isNotEmpty() ||
             typePlan.mixedWhitelistTypeId.isNotEmpty()
+        val idPlans = selectIdKeys(
+            idKeys, keyTypes, keyPool.strings, idObfuscatePatterns, keysToRename
+        )
 
-        if (keysToRename.isEmpty() && !needsTypeWork) {
+        if (keysToRename.isEmpty() && !needsTypeWork && idPlans.isEmpty()) {
             return PackageRewriteResult(arsc.copyOfRange(pkgStart, pkgStart + pkgSize), 0, 0, emptyMap())
         }
 
@@ -301,6 +317,29 @@ internal object ArscRewriter {
             changed++
         }
 
+        val idIndexPatches = LinkedHashMap<Int, Int>()
+        for (plan in idPlans) {
+            var newName: String
+            do {
+                newName = nameGen.next()
+            } while (newName in usedNames)
+            if (plan.shared) {
+                val newIdx = newKeyStrings.size
+                if (plan.key in idKeyHasCompact && newIdx > 0xFFFF) continue
+                usedNames.add(newName)
+                newKeyStrings.add(newName)
+                idIndexPatches[plan.key] = newIdx
+            } else {
+                usedNames.add(newName)
+                usedNames.remove(plan.oldName)
+                newKeyStrings[plan.key] = newName
+            }
+            if (plan.oldName != newName) {
+                nameMapping["id/${plan.oldName}"] = "id/$newName"
+            }
+            changed++
+        }
+
         if (changed == 0 && typeChanged == 0) {
             return PackageRewriteResult(arsc.copyOfRange(pkgStart, pkgStart + pkgSize), 0, 0, emptyMap())
         }
@@ -322,9 +361,16 @@ internal object ArscRewriter {
         } else {
             listOf(arsc.copyOfRange(restStart, restEnd)) to emptyMap<Int, Int>()
         }
+        val idTypeId = typePool.strings.indexOfFirst { it.equals("id", ignoreCase = true) }
+            .let { if (it >= 0) it + 1 else -1 }
+        val patchedBody = if (idIndexPatches.isEmpty() || idTypeId <= 0) {
+            bodyChunks
+        } else {
+            bodyChunks.map { patchIdEntryKeys(it, idTypeId, idIndexPatches) }
+        }
 
         val newPkgSize = pkgHeaderSize + typeStrBytes.size + newKeyPoolBytes.size +
-            bodyChunks.sumOf { it.size }
+            patchedBody.sumOf { it.size }
         val newPkg = ByteArray(newPkgSize)
         // 复制 header 并修正 size/偏移字段
         System.arraycopy(arsc, pkgStart, newPkg, 0, pkgHeaderSize)
@@ -337,7 +383,7 @@ internal object ArscRewriter {
         var off = pkgHeaderSize
         System.arraycopy(typeStrBytes, 0, newPkg, off, typeStrBytes.size); off += typeStrBytes.size
         System.arraycopy(newKeyPoolBytes, 0, newPkg, off, newKeyPoolBytes.size); off += newKeyPoolBytes.size
-        for (chunk in bodyChunks) {
+        for (chunk in patchedBody) {
             System.arraycopy(chunk, 0, newPkg, off, chunk.size)
             off += chunk.size
         }
@@ -416,6 +462,167 @@ internal object ArscRewriter {
                 ?.let { keyNewZipPaths[key] = it }
         }
         return result
+    }
+
+    private data class IdKeyPlan(val key: Int, val oldName: String, val shared: Boolean)
+
+    /**
+     * 选出需要改名的 id key。key 字符串若还被其它 type 使用，则不能原地改写，改走新增字符串并回写 entry。
+     */
+    private fun selectIdKeys(
+        idKeys: Set<Int>,
+        keyTypes: Map<Int, Set<String>>,
+        keyStrings: List<String>,
+        patterns: List<String>,
+        alreadyRenamed: Set<Int>
+    ): List<IdKeyPlan> {
+        if (idKeys.isEmpty() || patterns.isEmpty()) return emptyList()
+        val matcher = IdNameMatcher(patterns)
+        val plans = ArrayList<IdKeyPlan>()
+        for (key in idKeys.sorted()) {
+            if (key in alreadyRenamed || key < 0 || key >= keyStrings.size) continue
+            val oldName = keyStrings[key]
+            if (!matcher.matches(oldName)) continue
+            val shared = keyTypes[key].orEmpty().any { !it.equals("id", ignoreCase = true) }
+            plans += IdKeyPlan(key, oldName, shared)
+        }
+        return plans
+    }
+
+    /**
+     * 记录每个 key 被哪些 type 使用，并收集 type 为 id 的 key。compact entry 的 key 在 size 字段里。
+     */
+    private fun collectKeyUsage(
+        arsc: ByteArray,
+        chunkStart: Int,
+        chunkSize: Int,
+        typePoolStrings: List<String>,
+        keyTypes: MutableMap<Int, MutableSet<String>>,
+        idKeys: MutableSet<Int>,
+        idKeyHasCompact: MutableSet<Int>
+    ) {
+        val buf = ByteBuffer.wrap(arsc).order(ByteOrder.LITTLE_ENDIAN)
+        val chunkHeaderSize = buf.getShort(chunkStart + 2).toInt() and 0xFFFF
+        val typeId = buf.get(chunkStart + 8).toInt() and 0xFF
+        val typeName = resolveTypeName(typeId, typePoolStrings) ?: return
+        val flags = buf.get(chunkStart + 9).toInt() and 0xFF
+        val entryCount = buf.getInt(chunkStart + 12)
+        val entriesStart = buf.getInt(chunkStart + 16)
+        if (entryCount <= 0 || entriesStart <= 0 || entriesStart > chunkSize) return
+
+        val sparse = (flags and TYPE_FLAG_SPARSE) != 0
+        val offset16 = (flags and TYPE_FLAG_OFFSET16) != 0
+        val offsetsStart = chunkStart + chunkHeaderSize
+        val offsets = IntArray(entryCount)
+        when {
+            sparse -> {
+                for (i in 0 until entryCount) {
+                    offsets[i] = (buf.getShort(offsetsStart + i * 4 + 2).toInt() and 0xFFFF) * 4
+                }
+            }
+            offset16 -> {
+                for (i in 0 until entryCount) {
+                    val v = buf.getShort(offsetsStart + i * 2).toInt() and 0xFFFF
+                    offsets[i] = if (v == NO_ENTRY_U16) NO_ENTRY_U32 else v * 4
+                }
+            }
+            else -> {
+                for (i in 0 until entryCount) {
+                    offsets[i] = buf.getInt(offsetsStart + i * 4)
+                }
+            }
+        }
+
+        val isId = typeName.equals("id", ignoreCase = true)
+        for (off in offsets) {
+            if (off == NO_ENTRY_U32) continue
+            val entryPos = chunkStart + entriesStart + off
+            if (entryPos + 4 > chunkStart + chunkSize) continue
+            val entryFlags = buf.getShort(entryPos + 2).toInt() and 0xFFFF
+            val compact = (entryFlags and ENTRY_FLAG_COMPACT) != 0
+            val key = if (compact) {
+                buf.getShort(entryPos).toInt() and 0xFFFF
+            } else {
+                if (entryPos + 8 > chunkStart + chunkSize) continue
+                buf.getInt(entryPos + 4)
+            }
+            if (key < 0) continue
+            keyTypes.getOrPut(key) { HashSet() }.add(typeName)
+            if (isId) {
+                idKeys.add(key)
+                if (compact) idKeyHasCompact.add(key)
+            }
+        }
+    }
+
+    /** 把 id 类型 entry 的 key 下标改到新字符串。共享 key 不能原地改名时使用。 */
+    private fun patchIdEntryKeys(body: ByteArray, idTypeId: Int, retarget: Map<Int, Int>): ByteArray {
+        if (retarget.isEmpty() || body.size < 8) return body
+        val out = body.copyOf()
+        val buf = ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN)
+        var pos = 0
+        var changed = false
+        while (pos + 8 <= out.size) {
+            val cType = buf.getShort(pos).toInt() and 0xFFFF
+            val cSize = buf.getInt(pos + 4)
+            if (cSize <= 0 || pos + cSize > out.size) break
+            if (cType == RES_TABLE_TYPE_TYPE && cSize >= 20 &&
+                (out[pos + 8].toInt() and 0xFF) == idTypeId
+            ) {
+                if (patchTypeChunkIdKeys(out, pos, cSize, retarget)) changed = true
+            }
+            pos += cSize
+        }
+        return if (changed) out else body
+    }
+
+    private fun patchTypeChunkIdKeys(
+        chunk: ByteArray,
+        chunkStart: Int,
+        chunkSize: Int,
+        retarget: Map<Int, Int>
+    ): Boolean {
+        val buf = ByteBuffer.wrap(chunk).order(ByteOrder.LITTLE_ENDIAN)
+        val chunkHeaderSize = buf.getShort(chunkStart + 2).toInt() and 0xFFFF
+        val flags = buf.get(chunkStart + 9).toInt() and 0xFF
+        val entryCount = buf.getInt(chunkStart + 12)
+        val entriesStart = buf.getInt(chunkStart + 16)
+        if (entryCount <= 0 || entriesStart <= 0 || entriesStart > chunkSize) return false
+
+        val sparse = (flags and TYPE_FLAG_SPARSE) != 0
+        val offset16 = (flags and TYPE_FLAG_OFFSET16) != 0
+        val offsetsStart = chunkStart + chunkHeaderSize
+        var changed = false
+        for (i in 0 until entryCount) {
+            val off = when {
+                sparse -> (buf.getShort(offsetsStart + i * 4 + 2).toInt() and 0xFFFF) * 4
+                offset16 -> {
+                    val v = buf.getShort(offsetsStart + i * 2).toInt() and 0xFFFF
+                    if (v == NO_ENTRY_U16) NO_ENTRY_U32 else v * 4
+                }
+                else -> buf.getInt(offsetsStart + i * 4)
+            }
+            if (off == NO_ENTRY_U32) continue
+            val entryPos = chunkStart + entriesStart + off
+            if (entryPos + 4 > chunkStart + chunkSize) continue
+            val entryFlags = buf.getShort(entryPos + 2).toInt() and 0xFFFF
+            val compact = (entryFlags and ENTRY_FLAG_COMPACT) != 0
+            val key = if (compact) {
+                buf.getShort(entryPos).toInt() and 0xFFFF
+            } else {
+                if (entryPos + 8 > chunkStart + chunkSize) continue
+                buf.getInt(entryPos + 4)
+            }
+            val newKey = retarget[key] ?: continue
+            if (compact) {
+                if (newKey > 0xFFFF) continue
+                buf.putShort(entryPos, newKey.toShort())
+            } else {
+                buf.putInt(entryPos + 4, newKey)
+            }
+            changed = true
+        }
+        return changed
     }
 
     /**

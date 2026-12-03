@@ -42,7 +42,8 @@ class ResourceMappingTest {
         val text = sink.toString()
         assertFalse(text.contains("## resource names"))
         assertEquals(
-            "## mappings\ndrawable/icon -> res/uv/za.JPG\n",
+            "## res 路径映射\nres/drawable -> res/uv\n\n" +
+                "## res 文件名映射\nres/drawable/icon.JPG -> res/uv/za.JPG\n",
             text
         )
     }
@@ -55,7 +56,7 @@ class ResourceMappingTest {
             pathMapping = emptyMap(),
             nameMapping = mapOf("style/Theme.App" to "style/a")
         )
-        assertEquals("## mappings\nstyle/Theme.App -> style/a\n", sink.toString())
+        assertEquals("## res 文件名映射\nstyle/Theme.App -> style/a\n", sink.toString())
     }
 
     @Test
@@ -78,7 +79,11 @@ class ResourceMappingTest {
         assertEquals(mapOf("drawable/icon" to "drawable/za"), registry.toXmlNameMapping())
         val sink = StringBuilder()
         registry.appendToMappingSink(sink)
-        assertEquals("## mappings\ndrawable/icon -> base/res/uv/za.png\n", sink.toString())
+        assertEquals(
+            "## res 路径映射\nbase/res/drawable -> base/res/uv\n\n" +
+                "## res 文件名映射\nbase/res/drawable/icon.png -> base/res/uv/za.png\n",
+            sink.toString()
+        )
     }
 
     @Test
@@ -94,7 +99,11 @@ class ResourceMappingTest {
             )
         )
         val text = sink.toString()
-        assertEquals("## mappings\ndrawable/icon -> base/res/uv/za.png\n", text)
-        assertEquals(1, ResourceMapping.countMappingLinesForLogical(text, "drawable/icon"))
+        assertEquals(
+            "## res 路径映射\nbase/res/drawable -> base/res/uv\n\n" +
+                "## res 文件名映射\nbase/res/drawable/icon.png -> base/res/uv/za.png\n",
+            text
+        )
+        assertEquals(1, ResourceMapping.countMappingLinesForLogical(text, "base/res/drawable/icon.png"))
     }
 }

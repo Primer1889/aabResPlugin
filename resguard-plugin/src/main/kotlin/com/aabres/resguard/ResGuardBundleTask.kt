@@ -40,6 +40,9 @@ abstract class ResGuardBundleTask : DefaultTask() {
     abstract val whiteList: SetProperty<String>
 
     @get:Input
+    abstract val idObfuscateList: SetProperty<String>
+
+    @get:Input
     abstract val variantName: Property<String>
 
     @get:OutputFile
@@ -59,11 +62,13 @@ abstract class ResGuardBundleTask : DefaultTask() {
 
         val isEnabled = guardEnabled.getOrElse(true)
         val whitelist = whiteList.getOrElse(emptySet()).toList()
+        val idPatterns = idObfuscateList.getOrElse(emptySet()).toList()
         val verboseLog = verbose.getOrElse(false)
 
         logger.lifecycle("[ResGuard] ============ BUNDLE TASK START ============")
         logger.lifecycle(
-            "[ResGuard] variant=${variantName.get()}, enable=$isEnabled, whitelist=${whitelist.size} 条"
+            "[ResGuard] variant=${variantName.get()}, enable=$isEnabled, " +
+                "whitelist=${whitelist.size} 条, idObfuscate=${idPatterns.size} 条"
         )
         logger.lifecycle("[ResGuard] input  = ${src.absolutePath} (${src.length()}B)")
         logger.lifecycle("[ResGuard] output = ${dst.absolutePath}")
@@ -78,6 +83,7 @@ abstract class ResGuardBundleTask : DefaultTask() {
             enabled = isEnabled,
             verbose = verboseLog,
             whiteList = whitelist,
+            idObfuscateList = idPatterns,
             input = src,
             output = dst,
             mappingSink = mappingText,
