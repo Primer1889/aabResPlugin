@@ -20,8 +20,7 @@ internal object RemovalReport {
         variant: String,
         patterns: List<String>,
         rClassCount: Int,
-        removed: List<RemovedField>,
-        kept: List<KeptField>
+        removed: List<RemovedField>
     ): String {
         return buildString {
             appendLine("# rremove 删除报告")
@@ -30,7 +29,6 @@ internal object RemovalReport {
             appendLine("rules: ${patterns.joinToString()}")
             appendLine("R classes: $rClassCount")
             appendLine("removed: ${removed.size}")
-            appendLine("kept: ${kept.size}")
             appendLine()
             appendLine("## 已删除")
             if (removed.isEmpty()) {
@@ -39,18 +37,6 @@ internal object RemovalReport {
                 for (field in removed) {
                     val how = if (field.inlined) "inlined" else "unreferenced"
                     appendLine("${fieldLine(field.javaName, field.value, field.owner)} $how")
-                }
-            }
-            appendLine()
-            appendLine("## 命中规则但仍被使用，未删除")
-            if (kept.isEmpty()) {
-                appendLine("(none)")
-            } else {
-                for (field in kept) {
-                    appendLine(fieldLine(field.javaName, field.value, field.owner))
-                    for (caller in field.referencedBy) {
-                        appendLine("  $caller")
-                    }
                 }
             }
         }

@@ -21,6 +21,7 @@ class RRemovePlugin : Plugin<Project> {
                 enable.convention(true)
                 removeList.convention(emptySet())
             }
+        project.logger.lifecycle("[rremove] apply ${project.path}")
 
         project.pluginManager.withPlugin("com.android.application") {
             val androidComponents = project.extensions
@@ -54,10 +55,16 @@ class RRemovePlugin : Plugin<Project> {
                         RRemoveClassesTask::dirs,
                         RRemoveClassesTask::output
                     )
+                project.logger.lifecycle("[rremove] 变体 $variantName -> ${task.name}")
             }
         }
 
         project.afterEvaluate {
+            val enabled = extension.enable.getOrElse(true)
+            val rules = extension.removeList.getOrElse(emptySet()).toList()
+            project.logger.lifecycle(
+                "[rremove] 配置 enable=$enabled, removeList=$rules"
+            )
             if (!project.plugins.hasPlugin("com.android.application")) {
                 project.logger.warn(
                     "[rremove] 未检测到 com.android.application，插件不生效：${project.path}"

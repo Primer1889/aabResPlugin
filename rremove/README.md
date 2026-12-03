@@ -101,7 +101,7 @@ ByteX shrink-r 挂的是旧 `Transform` API。AGP 8 已去掉这个 API，插件
 1. 字段名命中 `removeList`
 2. 没有任何外部引用
 
-命中名单但仍有外部引用的字段保留，报告写出最多 8 个调用点。不把 `GETSTATIC` 改成 `LDC`。
+命中名单但仍有外部引用的字段保留，不写入删除报告，也不把 `GETSTATIC` 改成 `LDC`。
 
 ### 第二遍：回写
 
@@ -132,17 +132,12 @@ stage: classes
 rules: vigame*
 R classes: 86
 removed: 1
-kept: 1
 
 ## 已删除
 com.tencent.turingfd.sdk.R.drawable.vigame_unused = 0x7f0803a9 (com/tencent/turingfd/sdk/R$drawable) unreferenced
-
-## 命中规则但仍被使用，未删除
-com.tencent.turingfd.sdk.R.drawable.vigame_button_download = 0x7f0803a8 (com/tencent/turingfd/sdk/R$drawable)
-  com.example.User.use
 ```
 
-被删字段都标 `unreferenced`。命中名单但仍有 `GETSTATIC` 或其它字段指令的，留在保留列表里。
+被删字段都标 `unreferenced`。命中名单但仍被引用的字段不会出现在这份报告里。
 
 ## 发布
 

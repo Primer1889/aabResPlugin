@@ -64,7 +64,7 @@ abstract class RRemoveClassesTask : DefaultTask() {
         } else {
             val analysis = RFieldSlimmer.analyze({ classes() }, patterns)
             writeOutput(analysis)
-            RemovalReport.format(variant, patterns, analysis.rClassCount, analysis.removed, analysis.kept)
+            RemovalReport.format(variant, patterns, analysis.rClassCount, analysis.removed)
         }
         val file = reportFile.get().asFile
         file.parentFile?.mkdirs()
