@@ -16,7 +16,7 @@ internal object ResourceMapping {
         val file = inner.substring(slash + 1)
         if (file.isEmpty() || file.endsWith('/')) return null
         val resourceType = typeDir.substringBefore('-').ifEmpty { typeDir }
-        val entry = file.substringBeforeLast('.').ifEmpty { return null }
+        val entry = entryStem(file).ifEmpty { return null }
         return "$resourceType/$entry"
     }
 
@@ -31,8 +31,26 @@ internal object ResourceMapping {
         val typeDir = inner.substring(0, slash)
         val file = inner.substring(slash + 1)
         if (typeDir.isEmpty() || file.isEmpty()) return null
-        val entry = file.substringBeforeLast('.').ifEmpty { file }
+        val entry = entryStem(file).ifEmpty { file }
         return typeDir to entry
+    }
+
+    /**
+     * 资源文件后缀。点九图 `name.9.png` 的后缀是整段 `.9.png`，条目名不含 `.9`。
+     */
+    internal fun fileSuffix(fileName: String): String {
+        if (fileName.endsWith(".9.png", ignoreCase = true)) {
+            return fileName.substring(fileName.length - ".9.png".length)
+        }
+        val dot = fileName.lastIndexOf('.')
+        return if (dot >= 0) fileName.substring(dot) else ""
+    }
+
+    /** 资源条目名：去掉 [fileSuffix]，`abc.9.png` → `abc`。 */
+    internal fun entryStem(fileName: String): String {
+        val suffix = fileSuffix(fileName)
+        if (suffix.isEmpty() || suffix.length >= fileName.length) return fileName
+        return fileName.substring(0, fileName.length - suffix.length)
     }
 
     /**

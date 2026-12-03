@@ -24,7 +24,8 @@ class ResourceIdObfuscationTest {
         val matcher = IdNameMatcher(listOf("vigame*"))
         assertTrue(matcher.matches("id", "vigame_splash_container"))
         assertTrue(matcher.matches("string", "vigame_health_title"))
-        assertTrue(matcher.matches("color", "vigame"))
+        assertFalse(matcher.matches("color", "vigame"))
+        assertFalse(matcher.matches("drawable", "vigame_splash_bg"))
         assertFalse(matcher.matches("string", "app_name"))
         assertFalse(matcher.matches("id", ""))
         assertTrue(IdNameMatcher(listOf("id/vigame*")).matches("id", "vigame_splash_bg"))
@@ -230,14 +231,15 @@ class ResourceIdObfuscationTest {
                 val xmlName = zip.entries().asSequence()
                     .map { it.name }
                     .single { it.startsWith("base/res/") && it.endsWith(".xml") }
+                assertFalse(xmlName == "base/res/layout/splash.xml")
                 val xmlBytes = zip.getInputStream(zip.getEntry(xmlName)).use { it.readBytes() }
                 val node = Resources.XmlNode.parseFrom(xmlBytes)
                 assertEquals("@+id/a", node.element.getAttribute(0).value)
                 assertEquals("id/a", node.element.getAttribute(0).compiledItem.ref.name)
             }
             val text = mapping.toString()
-            assertTrue(text.contains("## res 路径映射"))
-            assertTrue(text.contains("## res 文件名映射"))
+            assertFalse(text.contains("SKIP:"))
+            assertTrue(text.contains("base/res/layout/splash.xml -> "))
             assertTrue(text.contains("id/vigame_splash_tip -> id/a"))
             assertTrue(text.contains("## 资源 ID 映射"))
             assertFalse(text.contains("id/title ->"))

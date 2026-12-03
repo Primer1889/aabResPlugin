@@ -72,9 +72,10 @@ internal class GlobMatcher(patterns: Collection<String>) {
 }
 
 /**
- * 资源名称匹配。规则作用在条目名上，例如 `vigame*` 同时命中
- * `id/vigame_splash_container` 和 `string/vigame_health_title`。
+ * 资源名称匹配，只作用于 `id` 和 `string`。
+ * `vigame*` 同时命中 `id/vigame_splash_container` 和 `string/vigame_health_title`。
  * 带类型前缀时只命中该类型，例如 `id/vigame*`、`string/vigame*`。
+ * 其它类型不参与这条规则。
  */
 internal class IdNameMatcher(patterns: Collection<String>) {
 
@@ -82,8 +83,11 @@ internal class IdNameMatcher(patterns: Collection<String>) {
     private val matcher = GlobMatcher(raw)
 
     fun matches(typeName: String, entryName: String): Boolean {
-        if (raw.isEmpty() || entryName.isEmpty()) return false
+        if (raw.isEmpty() || entryName.isEmpty() || !isIdOrString(typeName)) return false
         if (matcher.matches(entryName)) return true
-        return typeName.isNotEmpty() && matcher.matches("$typeName/$entryName")
+        return matcher.matches("$typeName/$entryName")
     }
+
+    private fun isIdOrString(typeName: String): Boolean =
+        typeName.equals("id", ignoreCase = true) || typeName.equals("string", ignoreCase = true)
 }

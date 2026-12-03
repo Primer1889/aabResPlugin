@@ -246,6 +246,164 @@ class ResObfuscatorBundleIntegrationTest {
     }
 
     @Test
+    fun whitelistSkipIsNotWrittenToMappingFile() {
+        val input = File.createTempFile("resguard-wl-in", ".aab")
+        val output = File.createTempFile("resguard-wl-out", ".aab")
+        try {
+            ZipOutputStream(input.outputStream()).use { zip ->
+                zip.putNextEntry(ZipEntry("base/res/anim/btn_checkbox_to_checked_box_inner_merged_animation.xml"))
+                zip.write("<anim/>".toByteArray())
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("base/res/layout/foo.xml"))
+                zip.write("<layout/>".toByteArray())
+                zip.closeEntry()
+            }
+            val mappingSink = StringBuilder()
+            ResObfuscator.processZip(
+                mode = ResObfuscator.Mode.BUNDLE,
+                enabled = true,
+                verbose = true,
+                whiteList = listOf("res/anim/*"),
+                input = input,
+                output = output,
+                mappingSink = mappingSink,
+                logger = logger
+            )
+            val text = mappingSink.toString()
+            assertFalse(text.contains("SKIP:"))
+            assertFalse(text.contains("btn_checkbox_to_checked_box_inner_merged_animation"))
+            assertTrue(text.contains("base/res/layout/foo.xml -> "))
+        } finally {
+            input.delete()
+            output.delete()
+        }
+    }
+
+    @Test
+    fun configuredRuleLeavesUnmatchedResourcesUntouched() {
+        val table = Resources.ResourceTable.newBuilder()
+            .addPackage(
+                Resources.Package.newBuilder()
+                    .setPackageId(Resources.PackageId.newBuilder().setId(0x7f))
+                    .addType(
+                        Resources.Type.newBuilder()
+                            .setName("drawable")
+                            .addEntry(fileEntry("abc_ab_share_pack_mtrl_alpha", "res/drawable-xxhdpi/abc_ab_share_pack_mtrl_alpha.9.png"))
+                            .addEntry(fileEntry("vigame_splash_bg", "res/drawable-xxhdpi/vigame_splash_bg.9.png"))
+                    )
+                    .addType(
+                        Resources.Type.newBuilder()
+                            .setName("color")
+                            .addEntry(
+                                Resources.Entry.newBuilder()
+                                    .setName("vigame_theme")
+                                    .setEntryId(Resources.EntryId.newBuilder().setId(9))
+                            )
+                    )
+                    .addType(
+                        Resources.Type.newBuilder()
+                            .setName("id")
+                            .addEntry(
+                                Resources.Entry.newBuilder()
+                                    .setName("vigame_splash_tip")
+                                    .setEntryId(Resources.EntryId.newBuilder().setId(1))
+                            )
+                            .addEntry(
+                                Resources.Entry.newBuilder()
+                                    .setName("title")
+                                    .setEntryId(Resources.EntryId.newBuilder().setId(2))
+                            )
+                    )
+            )
+            .build()
+
+        val input = File.createTempFile("resguard-rule-in", ".aab")
+        val output = File.createTempFile("resguard-rule-out", ".aab")
+        try {
+            ZipOutputStream(input.outputStream()).use { zos ->
+                zos.putNextEntry(ZipEntry("base/resources.pb"))
+                zos.write(table.toByteArray())
+                zos.closeEntry()
+                zos.putNextEntry(ZipEntry("base/res/drawable-xxhdpi/abc_ab_share_pack_mtrl_alpha.9.png"))
+                zos.write(byteArrayOf(1))
+                zos.closeEntry()
+                zos.putNextEntry(ZipEntry("base/res/drawable-xxhdpi/vigame_splash_bg.9.png"))
+                zos.write(byteArrayOf(2))
+                zos.closeEntry()
+                zos.putNextEntry(ZipEntry("base/res/layout/activity_main.xml"))
+                zos.write("<layout/>".toByteArray())
+                zos.closeEntry()
+            }
+
+            val mappingSink = StringBuilder()
+            ResObfuscator.processZip(
+                mode = ResObfuscator.Mode.BUNDLE,
+                enabled = true,
+                verbose = true,
+                whiteList = emptyList(),
+                idObfuscateList = listOf("vigame*"),
+                input = input,
+                output = output,
+                mappingSink = mappingSink,
+                logger = logger,
+                hook = BundleResourceHook
+            )
+
+            val text = mappingSink.toString()
+            assertFalse(text.contains("SKIP:"))
+            assertTrue(text.contains("base/res/drawable-xxhdpi/abc_ab_share_pack_mtrl_alpha.9.png -> "))
+            assertTrue(text.contains("base/res/layout/activity_main.xml -> "))
+            assertFalse(text.contains("drawable/abc_ab_share_pack_mtrl_alpha ->"))
+            assertFalse(text.contains("color/vigame_theme ->"))
+            assertFalse(text.contains("id/title ->"))
+            assertTrue(text.contains("id/vigame_splash_tip -> id/"))
+            val abcLine = text.lines()
+                .single { it.startsWith("base/res/drawable-xxhdpi/abc_ab_share_pack_mtrl_alpha.9.png -> ") }
+            val vigameLine = text.lines()
+                .single { it.startsWith("base/res/drawable-xxhdpi/vigame_splash_bg.9.png -> ") }
+            assertTrue(abcLine.substringAfter(" -> ").endsWith(".9.png"))
+            assertTrue(vigameLine.substringAfter(" -> ").endsWith(".9.png"))
+
+            ZipFile(output).use { zip ->
+                val names = zip.entries().asSequence().map { it.name }.toSet()
+                assertFalse(names.contains("base/res/drawable-xxhdpi/abc_ab_share_pack_mtrl_alpha.9.png"))
+                assertFalse(names.contains("base/res/layout/activity_main.xml"))
+                assertTrue(names.contains(abcLine.substringAfter(" -> ")))
+                assertTrue(names.contains(vigameLine.substringAfter(" -> ")))
+            }
+
+            val outTable = Resources.ResourceTable.parseFrom(readZipEntry(output, "base/resources.pb")!!)
+            val drawables = outTable.getPackage(0).typeList.first { it.name == "drawable" }
+            val abcPath = abcLine.substringAfter(" -> ").removePrefix("base/")
+            assertEquals(ResourceMapping.entryStem(abcPath.substringAfterLast('/')), drawables.getEntry(0).name)
+            assertEquals(abcPath, drawables.getEntry(0).getConfigValue(0).value.item.file.path)
+            val vigamePath = vigameLine.substringAfter(" -> ").removePrefix("base/")
+            assertEquals(ResourceMapping.entryStem(vigamePath.substringAfterLast('/')), drawables.getEntry(1).name)
+            assertEquals(vigamePath, drawables.getEntry(1).getConfigValue(0).value.item.file.path)
+            assertEquals("vigame_theme", outTable.getPackage(0).typeList.first { it.name == "color" }.getEntry(0).name)
+            val ids = outTable.getPackage(0).typeList.first { it.name == "id" }
+            assertEquals("a", ids.getEntry(0).name)
+            assertEquals("title", ids.getEntry(1).name)
+        } finally {
+            input.delete()
+            output.delete()
+        }
+    }
+
+    private fun fileEntry(name: String, path: String): Resources.Entry.Builder =
+        Resources.Entry.newBuilder()
+            .setName(name)
+            .addConfigValue(
+                Resources.ConfigValue.newBuilder().setValue(
+                    Resources.Value.newBuilder().setItem(
+                        Resources.Item.newBuilder().setFile(
+                            Resources.FileReference.newBuilder().setPath(path)
+                        )
+                    )
+                )
+            )
+
+    @Test
     fun bundleObfuscatesStyleStoredAsProtoXmlFileItem() {
         val table = Resources.ResourceTable.newBuilder()
             .addPackage(

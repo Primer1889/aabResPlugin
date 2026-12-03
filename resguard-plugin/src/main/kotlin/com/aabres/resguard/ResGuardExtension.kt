@@ -9,8 +9,8 @@ import org.gradle.api.provider.SetProperty
  * - [enable]：是否启用资源混淆，默认 true。
  * - [whiteList]：白名单，支持 Ant 风格的 glob 通配（单星号、双星号、问号）。
  *   命中的条目不会参与混淆。
- * - [idObfuscateList]：资源名称混淆名单，支持同样的通配符。
- *   命中的条目名会被改成短名，不限 `id` / `string` 等类型。数值 ID 保持不变。空列表表示不按名称混淆。
+ * - [idObfuscateList]：只混淆 `id` 和 `string` 的条目名。不影响路径和文件名混淆。
+ *   `vigame*` 同时命中这两种类型；`id/vigame*` 只命中 id，`string/vigame*` 只命中 string。
  * - [verbose]：是否输出详细映射日志，默认 false。
  *
  * 具体使用示例参见项目根目录下的 README.md。
@@ -23,10 +23,7 @@ abstract class ResGuardExtension {
     /** 白名单模式，使用 `?`、`*`、`**` 进行路径匹配。 */
     abstract val whiteList: SetProperty<String>
 
-    /**
-     * 需要混淆的资源条目名，使用 `?`、`*`、`**` 匹配。
-     * `vigame*` 命中任意类型；`string/vigame*` 只命中 string。
-     */
+    /** 只混淆 id、string 的条目名，不限制路径和文件名混淆。 */
     abstract val idObfuscateList: SetProperty<String>
 
     /** 是否打印详细映射日志，默认 false。 */

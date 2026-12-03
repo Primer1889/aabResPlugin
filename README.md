@@ -106,8 +106,8 @@ id/vigame_splash_container -> id/b
 string/vigame_health_title -> string/c
 ```
 
-- **路径映射、文件名映射**：每次执行 `resGuard*Bundle` / `resGuard*Apk` 都重新随机。任务不会复用上一次的混淆产物，所以输入没变时再打包，映射也会变。
-- **资源 ID 映射**：`idObfuscateList` 命中的条目，类型不限。`style` 没有独立文件，写在文件名映射里。这两类短名按 `a`、`b`、`c` 递增，不是随机串。
+- **路径映射、文件名映射**：非白名单 res 文件都会改，和 `idObfuscateList` 无关。每次执行都重新随机。
+- **资源 ID 映射**：`idObfuscateList` 只处理 `id` 和 `string`。`style` 没有独立文件，写在文件名映射里。短名按 `a`、`b`、`c` 递增。
 - **不会和已有资源撞名**：
   - 新目录名、新文件主名避开包里已有的资源目录、资源类型名和文件主名，并且本次生成的这些短名互不重复。
   - 同一类型里的新条目名不会占用该类型还留着的名字。已经有 `string/a` 时，`string/vigame_health_title` 不会再改成 `string/a`。
@@ -121,7 +121,7 @@ string/vigame_health_title -> string/c
 |---|---|---|---|
 | `enable` | `Boolean` | `true` | 是否启用资源混淆 |
 | `whiteList` | `Set<String>` | 启动图标 | 命中的 **res 文件**不改路径、不改文件名 |
-| `idObfuscateList` | `Set<String>` | 空 | 命中的资源条目名改成短名，不限类型。空列表表示不按名称改 |
+| `idObfuscateList` | `Set<String>` | 空 | 只改 `id`、`string` 里命中的条目名。不限制路径和文件名混淆 |
 | `verbose` | `Boolean` | `false` | 是否打印日志信息 |
 
 不写 `whiteList` 时，默认只跳过 `res/mipmap*/ic_launcher*` 和 `res/drawable*/ic_launcher*`。`AndroidManifest.xml`、`resources.arsc`、`resources.pb`、`dex`、`assets`、`lib` 本来就不会进入路径混淆，不必再写进白名单。
@@ -147,9 +147,9 @@ id/vigame*
 string/vigame*
 ```
 
-`vigame*` 会改掉任意类型里以 `vigame` 开头的名字，例如 `id/vigame_splash_container`、`string/vigame_health_title`。`string/vigame*` 只处理 string，`id/vigame*` 只处理 id。未命中的名称保持原样。
+`vigame*` 会改掉 `id`、`string` 里以 `vigame` 开头的名字，例如 `id/vigame_splash_container`、`string/vigame_health_title`。`string/vigame*` 只处理 string，`id/vigame*` 只处理 id。drawable、color 等其它类型不按这条规则改名。路径和文件名仍然覆盖所有非白名单 res 文件。
 
-按原名调用 `Resources.getIdentifier("vigame_health_title", "string", packageName)` 会失效。文件型资源如果已经做了路径混淆，条目名跟新文件名走，不会再按这条规则改第二次；只有新文件主名和同类型已有条目冲突时，条目名才会改成另一个空闲短名。
+按原名调用 `Resources.getIdentifier("vigame_health_title", "string", packageName)` 会失效。命中的文件型资源，条目名跟新文件名走。
 
 ## License
 

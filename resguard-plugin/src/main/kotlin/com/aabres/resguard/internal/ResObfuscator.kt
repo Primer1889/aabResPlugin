@@ -54,8 +54,8 @@ internal object ResObfuscator {
 
     /**
      * 处理单个 ZIP（APK 或 AAB 的 base）：
-     * - 若 [enabled] 为 false，执行直通复制并在 [mappingSink] 记录跳过原因。
-     * - 否则遍历条目，对匹配 res 前缀且不命中 [whiteList] 的条目进行短名映射并重写 ZIP。
+     * - 若 [enabled] 为 false，执行直通复制。映射文件不记录跳过原因。
+     * - 否则对非白名单 res 文件做路径和文件名混淆。[idObfuscateList] 不参与路径筛选。
      */
     fun processZip(
         mode: Mode,
@@ -79,7 +79,6 @@ internal object ResObfuscator {
         if (!enabled) {
             logger.lifecycle("[ResGuard] enable=false，直通复制: ${input.name}")
             input.copyTo(output, overwrite = true)
-            mappingSink.appendLine("SKIP:disabled (passthrough copy)")
             return
         }
 
@@ -120,20 +119,15 @@ internal object ResObfuscator {
             if (normalized.endsWith("/")) continue
             if (!normalized.startsWith(resPrefix)) continue
             if (matchesResWhitelist(matcher, normalized, mode)) {
-                if (verbose) mappingSink.appendLine("$normalized -> SKIP:whitelist")
                 continue
             }
 
             val inner = normalized.substring(resPrefix.length)
             val slash = inner.indexOf('/')
-            if (slash <= 0) {
-                if (verbose) mappingSink.appendLine("$normalized -> SKIP:no-type-dir")
-                continue
-            }
+            if (slash <= 0) continue
             val typeDir = inner.substring(0, slash)
             val fileName = inner.substring(slash + 1)
-            val dot = fileName.lastIndexOf('.')
-            val ext = if (dot >= 0) fileName.substring(dot) else ""
+            val ext = ResourceMapping.fileSuffix(fileName)
 
             val newTypeDir = dirNameCache.getOrPut(typeDir) { generator.next() }
             var newFile: String
@@ -258,7 +252,7 @@ internal object ResObfuscator {
                 val logicalType = typeDir.substringBefore('-')
                 if (logicalType.isNotEmpty()) names.add(logicalType)
             }
-            val stem = fileName.substringBeforeLast('.')
+            val stem = ResourceMapping.entryStem(fileName)
             if (stem.isNotEmpty() && !fileName.endsWith('/')) names.add(stem)
         }
         return names

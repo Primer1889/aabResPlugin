@@ -14,8 +14,8 @@ import java.nio.ByteOrder
  *    - 根据当次 [pathMapping] 将 `drawable`/`anim`/`layout` 等改为 `a`/`m`/`adb` 等短名；
  *    - 白名单 `layout` 混排时另建 `layout` typeId，已混淆条目用短目录 type。
  * 3. **key 字符串池**：仅对全部路径均参与混淆的 entry 改 Name；白名单保持原名。
- *    - 引用了已改名文件路径的 entry 会重命名；`style` 类型（COMPLEX）条目会整体重命名。
- *    - 任意类型里，条目名命中 [idObfuscatePatterns] 就改 Name，例如 id、string。
+ *    - 引用了已改名文件路径的 entry 会重命名；`style` 类型条目会整体重命名。
+ *    - `id`、`string` 里条目名命中 [idObfuscatePatterns] 就改 Name。其它类型不按这条规则改。
  *      数值资源 ID（entry 下标）不变。同一 key 字符串只被部分类型命中时，不为其它类型改名。
  *    其它 strings/colors/dimens 仍保持原名，避免 `Resources.getIdentifier()` 误伤。
  *
@@ -260,7 +260,7 @@ internal object ArscRewriter {
         val needsTypeWork = typePlan.poolRenameByTypeId.isNotEmpty() ||
             typePlan.mixedWhitelistTypeId.isNotEmpty()
         val namePlans = selectPatternKeys(
-            keyTypes, keyPool.strings, idObfuscatePatterns, keysToRename
+            keyTypes, keyPool.strings, idObfuscatePatterns, keysToRename, keyPaths
         )
 
         if (keysToRename.isEmpty() && !needsTypeWork && namePlans.isEmpty()) {
@@ -458,8 +458,8 @@ internal object ArscRewriter {
     }
 
     /**
-     * 汇总应改名的 key：style 全改；文件型 entry 仅当其关联的**全部**文件路径都在 [pathMapping] 中
-     * （白名单未改名的路径不在 mapping 里，对应 entry 保持原 key 名与 layout 等 type）。
+     * 汇总应改名的 key。style 全改。
+     * 文件型 entry 仅当其关联的全部文件路径都在 [pathMapping] 中才改名。
      */
     private fun resolveKeysToRename(
         keyPaths: Map<Int, Set<String>>,
@@ -469,7 +469,7 @@ internal object ArscRewriter {
     ): Set<Int> {
         val result = HashSet<Int>(styleKeys)
         for ((key, paths) in keyPaths) {
-            if (key in styleKeys) continue
+            if (key in result) continue
             if (paths.isEmpty()) continue
             if (!paths.all { ResourceMapping.isPathScheduledForObfuscation(pathMapping, it) }) continue
             result.add(key)
@@ -488,20 +488,22 @@ internal object ArscRewriter {
     )
 
     /**
-     * 选出名称命中规则的 key。不限类型。
+     * 选出 id / string 里名称命中规则、且没有独立文件的 key。其它类型不按这条规则改名。
      * 若同一字符串还被其它未命中的类型使用，则只给命中的类型换新字符串。
      */
     private fun selectPatternKeys(
         keyTypes: Map<Int, Set<String>>,
         keyStrings: List<String>,
         patterns: List<String>,
-        alreadyRenamed: Set<Int>
+        alreadyRenamed: Set<Int>,
+        keyPaths: Map<Int, Set<String>>
     ): List<NameKeyPlan> {
         if (keyTypes.isEmpty() || patterns.isEmpty()) return emptyList()
         val matcher = IdNameMatcher(patterns)
         val plans = ArrayList<NameKeyPlan>()
         for (key in keyTypes.keys.sorted()) {
             if (key in alreadyRenamed || key < 0 || key >= keyStrings.size) continue
+            if (keyPaths[key].orEmpty().isNotEmpty()) continue
             val oldName = keyStrings[key]
             val types = keyTypes[key].orEmpty()
             val matched = types.filter { matcher.matches(it, oldName) }.toSet()

@@ -9,9 +9,9 @@ import org.gradle.api.logging.Logger
  * 1. 更新所有 FileReference.path → 新路径，防止 bundletool 的 `ResourceTableValidator` 抛
  *    "Module 'base' contains resource files that are not referenced from the resource table"。
  * 2. 重写 `Entry.name`：
- *    - 至少有一个 configValue 引用了已改名文件路径的 Entry（文件型资源）；
- *    - `Type.name == "style"` 下的全部 Entry（values 内联 style，无 FileReference）；
- *    - `Type.name` 为 id、string 或其它类型时，条目名命中 [idObfuscatePatterns] 就改名。
+ *    - 文件路径已进入当次路径映射的 Entry，条目名跟新文件名；
+ *    - `style` 类型的 Entry 全部改名；
+ *    - `id`、`string` 里条目名命中 [idObfuscatePatterns] 的改名。其它类型不按名称规则改。
  *    只改名称，不改 entry id，也不改类型名。
  *    bundletool 生成的 APK `resources.arsc` 中 Name 字段会与短名对齐。
  *
@@ -77,7 +77,7 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
 
             for (ti in 0 until pkg.typeCount) {
                 val type = pkg.getTypeBuilder(ti)
-                val obfuscateStyleType = ti in styleTypeIndices && !isIdTypeName(type.name)
+                val styleType = ti in styleTypeIndices && !isIdTypeName(type.name)
                 for (ei in 0 until type.entryCount) {
                     val entry = type.getEntryBuilder(ei)
 
@@ -99,19 +99,21 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
                         entryFilePaths.all {
                             ResourceMapping.isPathScheduledForObfuscation(strippedMapping, it)
                         }
-                    // 文件型资源已经按路径改名时，沿用文件短名，避免和路径映射各改各的。
-                    val obfuscateByPattern = !renameByFile &&
-                        !obfuscateStyleType &&
-                        idMatcher.matches(type.name, entry.name)
-                    val renameEntryName = obfuscateByPattern || obfuscateStyleType || renameByFile
+                    val nameMatchesRule = idMatcher.matches(type.name, entry.name)
+                    val obfuscateStyleEntry = styleType
+                    // 文件型资源已经按路径改名时，沿用文件短名。名称规则只处理 id / string。
+                    val obfuscateByPattern = entryFilePaths.isEmpty() &&
+                        !obfuscateStyleEntry &&
+                        nameMatchesRule
+                    val renameEntryName = obfuscateByPattern || obfuscateStyleEntry || renameByFile
 
                     if (renameEntryName) {
                         val oldName = entry.name
                         val typeLabel = type.name.ifEmpty {
-                            if (obfuscateStyleType) STYLE_TYPE_NAME else ID_TYPE_NAME
+                            if (obfuscateStyleEntry) STYLE_TYPE_NAME else ID_TYPE_NAME
                         }
                         // style 和无文件的名称规则都不从路径派生 entry 名
-                        val fromPath = if (obfuscateStyleType || obfuscateByPattern) {
+                        val fromPath = if (obfuscateStyleEntry || obfuscateByPattern) {
                             null
                         } else {
                             sampleNewZipPath?.let(ResourceMapping::obfuscatedNamesFromZipPath)

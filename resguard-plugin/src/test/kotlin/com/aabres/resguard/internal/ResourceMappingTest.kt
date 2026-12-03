@@ -28,6 +28,22 @@ class ResourceMappingTest {
     }
 
     @Test
+    fun ninePatchUsesEntryNameWithoutDotNine() {
+        assertEquals(
+            "drawable/abc_ab_share_pack_mtrl_alpha",
+            ResourceMapping.logicalKeyFromZipPath(
+                "base/res/drawable-xxhdpi/abc_ab_share_pack_mtrl_alpha.9.png"
+            )
+        )
+        assertEquals(
+            "uv" to "sgy",
+            ResourceMapping.obfuscatedNamesFromZipPath("base/res/uv/sgy.9.png")
+        )
+        assertEquals(".9.png", ResourceMapping.fileSuffix("abc_bg.9.png"))
+        assertEquals("abc_bg", ResourceMapping.entryStem("abc_bg.9.png"))
+    }
+
+    @Test
     fun writeUnifiedMappings_oneLinePerResource() {
         val sink = StringBuilder()
         ResourceMapping.writeUnifiedMappings(
