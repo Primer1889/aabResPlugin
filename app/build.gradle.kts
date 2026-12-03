@@ -1,9 +1,9 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
-    id("io.github.primer1889") version "1.0.5"
+//    id("io.github.primer1889") version "1.0.9"
     // 与 settings.gradle.kts 中 includeBuild("resguard-plugin") 联调；发布版请改回 version "x.y.z"
-//    id("io.github.primer1889")
+    id("io.github.primer1889")
 }
 
 android {
