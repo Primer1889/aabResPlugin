@@ -147,4 +147,4 @@ com.tencent.turingfd.sdk.R.drawable.vigame_unused = 0x7f0803a9 (com/tencent/turi
 gradle publishAndReleaseToMavenCentral
 ```
 
-凭证和 GPG 不要写进仓库，配置见 `resguard-plugin/PUBLISHING.md`。推送到 `dev/rremove` 且改动落在 `rremove/**` 时，`.github/workflows/rremove.yml` 会把补丁版本加一后发布。
+凭证和 GPG 不要写进仓库，配置见 [PUBLISHING.md](../resguard-plugin/PUBLISHING.md)。推送到 `dev/rremove` 且改动落在 `rremove/**` 时，`../.github/workflows/rremove.yml` 会把补丁版本加一后发布。

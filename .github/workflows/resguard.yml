@@ -66,7 +66,7 @@ jobs:
             ),
             encoding="utf-8",
         )
-        readme_path = root / "README.md"
+        readme_path = root / "resguard-plugin/README.md"
         readme_path.write_text(readme_path.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
         with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
             env_file.write(f"PLUGIN_VERSION={new}\n")
@@ -130,6 +130,6 @@ jobs:
       run: |
         git config user.name "github-actions[bot]"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-        git add resguard-plugin/build.gradle.kts app/build.gradle.kts README.md
+        git add resguard-plugin/build.gradle.kts resguard-plugin/README.md app/build.gradle.kts
         git commit -m "chore: release resguard-plugin ${{ env.PLUGIN_VERSION }} [skip ci]"
         git push
