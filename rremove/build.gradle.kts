@@ -41,14 +41,14 @@ gradlePlugin {
             id = "io.github.primer1889.rremove"
             implementationClass = "com.aabres.rremove.RRemovePlugin"
             displayName = "rremove"
-            description = "AGP 8+ 的 R 类瘦身插件。dex 之前删除配置名单里未再使用的 R 字段。"
+            description = "AGP 8+ 的 R 类瘦身插件。dex 之前删除配置名单里没有外部引用的 R 字段。"
         }
     }
 }
 
 // ---- Maven Central：通过 Central Portal API 上传（com.vanniktech.maven.publish）----
 val pomName = "rremove"
-val pomDescription = "AGP 8+ 的 R 类瘦身插件。在 dex 之前删除配置名单里未再使用的 R 字段，并输出删除报告。"
+val pomDescription = "AGP 8+ 的 R 类瘦身插件。在 dex 之前删除配置名单里没有外部引用的 R 字段，并输出删除报告。"
 val pomUrl = "https://github.com/Primer1889/aabResPlugin"
 val pomScmUrl = "https://github.com/Primer1889/aabResPlugin"
 

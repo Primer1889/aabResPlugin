@@ -36,7 +36,7 @@ class RRemovePlugin : Plugin<Project> {
                     RRemoveClassesTask::class.java
                 ) { classesTask ->
                     classesTask.group = TASK_GROUP
-                    classesTask.description = "瘦身 $variantName 的 R 类，删除名单内未再使用的字段"
+                    classesTask.description = "瘦身 $variantName 的 R 类，删除名单内没有外部引用的字段"
                     classesTask.removeEnabled.set(extension.enable)
                     classesTask.removeList.set(extension.removeList)
                     classesTask.variantName.set(variantName)

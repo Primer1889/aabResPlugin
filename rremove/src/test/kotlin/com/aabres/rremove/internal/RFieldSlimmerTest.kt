@@ -9,49 +9,39 @@ import org.objectweb.asm.ClassWriter
 import org.objectweb.asm.Opcodes
 import org.objectweb.asm.tree.ClassNode
 import org.objectweb.asm.tree.FieldInsnNode
-import org.objectweb.asm.tree.LdcInsnNode
 
 class RFieldSlimmerTest {
 
     private val owner = "com/tencent/turingfd/sdk/R\$drawable"
 
     @Test
-    fun inlinesReferencedFieldThenDeletesIt() {
+    fun keepsFieldReadFromOutside() {
         val classes = listOf(
             ClassFile("$owner.class", rClass()),
             ClassFile("com/example/User.class", userClass(owner, "vigame_button_download"))
         )
         val analysis = RFieldSlimmer.analyze({ classes.asSequence() }, listOf("vigame*"))
 
+        assertTrue(analysis.removed.isEmpty())
+        assertEquals(
+            "com.tencent.turingfd.sdk.R.drawable.vigame_button_download",
+            analysis.kept.single().javaName
+        )
+        assertEquals("com.example.User.use", analysis.kept.single().referencedBy.single())
+        assertTrue(analysis.rewrite("$owner.class", classes[0].bytes) is RFieldSlimmer.Rewrite.Copy)
+        assertTrue(analysis.rewrite("com/example/User.class", classes[1].bytes) is RFieldSlimmer.Rewrite.Copy)
+    }
+
+    @Test
+    fun dropsRClassWhenEveryFieldIsUnreferenced() {
+        val only = ClassFile("$owner.class", rClass(assignOther = false))
+        val analysis = RFieldSlimmer.analyze({ sequenceOf(only) }, listOf("vigame*"))
+
         assertEquals(
             listOf("com.tencent.turingfd.sdk.R.drawable.vigame_button_download"),
             analysis.removed.map { it.javaName }
         )
-        assertTrue(analysis.removed.single().inlined)
-        assertEquals(0x7f0803a8, analysis.removed.single().value)
-        assertTrue(analysis.kept.isEmpty())
-
-        val rBytes = (analysis.rewrite("$owner.class", classes[0].bytes) as RFieldSlimmer.Rewrite.Replace).bytes
-        assertEquals(setOf("other_icon", "ap_vigame_close"), fieldNames(rBytes))
-        assertFalse(methodRefs(rBytes, "<clinit>").contains("vigame_button_download"))
-
-        val userBytes = (analysis.rewrite("com/example/User.class", classes[1].bytes) as RFieldSlimmer.Rewrite.Replace).bytes
-        assertEquals(listOf(0x7f0803a8), ldcInts(userBytes, "use"))
-        assertTrue(methodRefs(userBytes, "use").isEmpty())
-    }
-
-    @Test
-    fun dropsRClassWhenEveryFieldIsRemoved() {
-        val only = ClassFile(
-            "$owner.class",
-            rClass(assignOther = false)
-        )
-        val user = ClassFile("com/example/User.class", userClass(owner, "vigame_button_download"))
-        val analysis = RFieldSlimmer.analyze({ sequenceOf(only, user) }, listOf("vigame*"))
-
-        assertTrue(analysis.rewrite("$owner.class", only.bytes) is RFieldSlimmer.Rewrite.Drop)
-        val userBytes = (analysis.rewrite(user.path, user.bytes) as RFieldSlimmer.Rewrite.Replace).bytes
-        assertEquals(listOf(0x7f0803a8), ldcInts(userBytes, "use"))
+        assertTrue(analysis.rewrite(only.path, only.bytes) is RFieldSlimmer.Rewrite.Drop)
     }
 
     @Test
@@ -79,7 +69,7 @@ class RFieldSlimmerTest {
     }
 
     @Test
-    fun finalFieldConstantIsInlined() {
+    fun keepsReferencedFinalField() {
         val type = "com/example/R\$id"
         val bytes = finalRClass(type)
         val user = userClass(type, "vigame_kept")
@@ -87,11 +77,10 @@ class RFieldSlimmerTest {
             { sequenceOf(ClassFile("$type.class", bytes), ClassFile("com/example/User.class", user)) },
             listOf("regex:vigame_.*")
         )
-        assertEquals("com.example.R.id.vigame_kept", analysis.removed.single().javaName)
-        assertEquals(0x7f090002, analysis.removed.single().value)
-        assertTrue(analysis.rewrite("$type.class", bytes) is RFieldSlimmer.Rewrite.Drop)
-        val userBytes = (analysis.rewrite("com/example/User.class", user) as RFieldSlimmer.Rewrite.Replace).bytes
-        assertEquals(listOf(0x7f090002), ldcInts(userBytes, "use"))
+        assertTrue(analysis.removed.isEmpty())
+        assertEquals("com.example.R.id.vigame_kept", analysis.kept.single().javaName)
+        assertEquals("com.example.User.use", analysis.kept.single().referencedBy.single())
+        assertTrue(analysis.rewrite("$type.class", bytes) is RFieldSlimmer.Rewrite.Copy)
     }
 
     private fun rClass(assignOther: Boolean = true): ByteArray {
@@ -169,15 +158,6 @@ class RFieldSlimmerTest {
         val target = node.methods.first { it.name == method }
         return target.instructions.toArray().mapNotNull { insn ->
             (insn as? FieldInsnNode)?.name
-        }
-    }
-
-    private fun ldcInts(bytes: ByteArray, method: String): List<Int> {
-        val node = ClassNode()
-        ClassReader(bytes).accept(node, 0)
-        val target = node.methods.first { it.name == method }
-        return target.instructions.toArray().mapNotNull { insn ->
-            (insn as? LdcInsnNode)?.cst as? Int
         }
     }
 }

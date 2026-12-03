@@ -20,11 +20,10 @@ internal data class ClassFile(
 )
 
 /**
- * ByteX shrink-r 的两遍扫描，作用在 class 而不是 dex。
+ * 在 class 上做两遍扫描。
  *
- * 名单里的 int 字段如果还能读到常量，就把别处的 GETSTATIC 换成 LDC，然后删掉字段。
- * 删完之后这个字段不再被使用。读不到常量、又确实还有别的引用时保留。
- * 完全没有引用的字段直接删，不要求是 int。
+ * 先命中 removeList，再确认没有任何外部引用，两个条件都满足才删字段。
+ * 定义类 `<clinit>` 里的 PUTSTATIC 是赋值，不算外部引用。
  */
 internal object RFieldSlimmer {
 
@@ -33,7 +32,6 @@ internal object RFieldSlimmer {
     private data class Use(val from: String, val method: String, val opcode: Int)
 
     class Analysis(
-        private val inlineValues: Map<String, Int>,
         private val deleteFields: Map<String, Set<String>>,
         private val dropClasses: Set<String>,
         private val dirtyClasses: Set<String>,
@@ -53,7 +51,6 @@ internal object RFieldSlimmer {
             val reader = ClassReader(bytes)
             val node = ClassNode()
             reader.accept(node, ClassReader.EXPAND_FRAMES)
-            inlineGets(node)
             val removed = deleteFields[owner].orEmpty()
             if (removed.isNotEmpty()) {
                 node.fields.removeIf { it.name in removed }
@@ -66,17 +63,6 @@ internal object RFieldSlimmer {
             val writer = ClassWriter(0)
             node.accept(writer)
             return writer.toByteArray()
-        }
-
-        private fun inlineGets(node: ClassNode) {
-            if (inlineValues.isEmpty()) return
-            for (method in node.methods) {
-                for (insn in method.instructions.toArray()) {
-                    if (insn !is FieldInsnNode || insn.opcode != Opcodes.GETSTATIC) continue
-                    val value = inlineValues[key(insn.owner, insn.name, insn.desc)] ?: continue
-                    method.instructions.set(insn, LdcInsnNode(value))
-                }
-            }
         }
 
         private fun stripInitializer(method: MethodNode, owner: String, removed: Set<String>) {
@@ -151,7 +137,6 @@ internal object RFieldSlimmer {
             }, ClassReader.SKIP_DEBUG or ClassReader.SKIP_FRAMES)
         }
 
-        val inlineValues = HashMap<String, Int>()
         val deleteFields = HashMap<String, MutableSet<String>>()
         val dirty = HashSet<String>()
         val removed = ArrayList<RemovedField>()
@@ -161,21 +146,14 @@ internal object RFieldSlimmer {
             val external = uses[key].orEmpty().filter { use ->
                 !(use.from == key.owner && use.method == "<clinit>" && use.opcode == Opcodes.PUTSTATIC)
             }
-            val readsOnly = external.isNotEmpty() && external.all { it.opcode == Opcodes.GETSTATIC }
-            val canInline = readsOnly && value != null && key.desc == "I"
-            val unreferenced = external.isEmpty()
-            if (unreferenced || canInline) {
+            if (external.isEmpty()) {
                 deleteFields.getOrPut(key.owner) { LinkedHashSet() }.add(key.name)
                 dirty += key.owner
-                if (canInline) {
-                    inlineValues[storeKey(key)] = value
-                    for (use in external) dirty += use.from
-                }
                 removed += RemovedField(
                     javaName = RClassNames.javaField(RClassNames.descriptor(key.owner), key.name),
                     value = value,
                     owner = key.owner,
-                    inlined = canInline
+                    inlined = false
                 )
             } else {
                 kept += KeptField(
@@ -202,7 +180,7 @@ internal object RFieldSlimmer {
 
         removed.sortBy { it.javaName }
         kept.sortBy { it.javaName }
-        return Analysis(inlineValues, deleteFields, dropClasses, dirty, rClassCount, removed, kept)
+        return Analysis(deleteFields, dropClasses, dirty, rClassCount, removed, kept)
     }
 
     private class Scanner(
@@ -274,10 +252,6 @@ internal object RFieldSlimmer {
             pending = null
         }
     }
-
-    private fun storeKey(key: FieldKey): String = key.owner + " " + key.name + " " + key.desc
-
-    private fun key(owner: String, name: String, desc: String): String = "$owner $name $desc"
 
     private fun previousReal(insn: AbstractInsnNode): AbstractInsnNode? {
         var current = insn.previous
