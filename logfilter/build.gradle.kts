@@ -1,15 +1,34 @@
+import org.gradle.api.publish.maven.MavenPublication
+import org.gradle.api.publish.maven.tasks.PublishToMavenLocal
+
 plugins {
     `java-gradle-plugin`
-    signing
-    id("com.vanniktech.maven.publish") version "0.34.0"
+    `maven-publish`
 }
 
-group = "io.github.primer1889"
-version = "1.0.4"
+// JitPack 通过 -Pgroup / -Pversion 传入坐标。单模块构建对外会改写成
+// com.github.Primer1889:aabResPlugin:<tag>。默认版本只给本地发布用。
+val jitpackGroup = "com.github.Primer1889.aabResPlugin"
+val publishedVersion = "1.0.4"
+
+val requestedGroup = providers.gradleProperty("group").orNull
+group = if (requestedGroup.isNullOrBlank() || requestedGroup == "unspecified") {
+    jitpackGroup
+} else {
+    requestedGroup
+}
+
+val requestedVersion = providers.gradleProperty("version").orNull
+version = if (requestedVersion.isNullOrBlank() || requestedVersion == "unspecified") {
+    publishedVersion
+} else {
+    requestedVersion
+}
 
 java {
     sourceCompatibility = JavaVersion.VERSION_1_8
     targetCompatibility = JavaVersion.VERSION_1_8
+    withSourcesJar()
 }
 
 tasks.withType<JavaCompile>().configureEach {
@@ -27,51 +46,40 @@ gradlePlugin {
     }
 }
 
-// ---- Maven Central：通过 Central Portal API 上传（com.vanniktech.maven.publish）----
-// 见 https://github.com/vanniktech/gradle-maven-publish-plugin/blob/main/docs/central.md
-val pomName = "Log Filter Plugin"
-val pomDescription =
-    "Gradle Settings 插件。构建时按前缀丢掉日志行，命令行和 Android Studio 的构建窗口都会生效。"
-val pomUrl = "https://github.com/Primer1889/aabResPlugin"
-val pomScmUrl = "https://github.com/Primer1889/aabResPlugin"
-
-mavenPublishing {
-    publishToMavenCentral(automaticRelease = false)
-    signAllPublications()
-
-    pom {
-        name.set(pomName)
-        description.set(pomDescription)
-        url.set(pomUrl)
-        licenses {
-            license {
-                name.set("The Apache License, Version 2.0")
-                url.set("https://www.apache.org/licenses/LICENSE-2.0.txt")
-            }
+publishing {
+    publications.withType<MavenPublication>().configureEach {
+        if (name != "pluginMaven") {
+            return@configureEach
         }
-        developers {
-            developer {
-                id.set("aabres")
-                name.set("aabres")
+        artifactId = "logfilter"
+        pom {
+            name.set("Log Filter Plugin")
+            description.set("Gradle Settings 插件。构建时按前缀丢掉日志行，命令行和 Android Studio 的构建窗口都会生效。")
+            url.set("https://github.com/Primer1889/aabResPlugin")
+            licenses {
+                license {
+                    name.set("The Apache License, Version 2.0")
+                    url.set("https://www.apache.org/licenses/LICENSE-2.0.txt")
+                }
             }
-        }
-        scm {
-            connection.set("scm:git:git://github.com/Primer1889/aabResPlugin.git")
-            developerConnection.set("scm:git:ssh://git@github.com/Primer1889/aabResPlugin.git")
-            url.set(pomScmUrl)
+            developers {
+                developer {
+                    id.set("aabres")
+                    name.set("aabres")
+                }
+            }
+            scm {
+                connection.set("scm:git:git://github.com/Primer1889/aabResPlugin.git")
+                developerConnection.set("scm:git:ssh://git@github.com/Primer1889/aabResPlugin.git")
+                url.set("https://github.com/Primer1889/aabResPlugin")
+            }
         }
     }
 }
 
-signing {
-    useGpgCmd()
-}
-
-publishing {
-    repositories {
-        maven {
-            name = "local"
-            url = uri(rootProject.layout.buildDirectory.dir("repo"))
-        }
+// 插件 marker 的 group 是插件 ID。JitPack 对外提供的是 com.github.Primer1889:aabResPlugin。
+tasks.withType<PublishToMavenLocal>().configureEach {
+    if (name.contains("PluginMarker")) {
+        enabled = false
     }
 }

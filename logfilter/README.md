@@ -5,26 +5,35 @@ Gradle Settings 插件。构建时按前缀丢掉日志行，命令行和 Androi
 不调用 AGP API。Gradle 7.5+（对应 AGP 7.4+）和 Gradle 8（AGP 8）用同一套日志挂钩，已在 AGP 7.x、8.x 上验证。
 
 插件 ID：`io.github.primer1889.logfilter`  
-Maven 坐标：`io.github.primer1889:logfilter:1.0.4`  
+JitPack 坐标：`com.github.Primer1889:aabResPlugin:logfilter-1.0.4`  
 入口：`com.vimedia.plugin.log.LogWhitelistPlugin`
 
 ## 接入
 
-插件发布在 Maven Central，没有发布到 Gradle Plugin Portal。在使用方工程的 `settings.gradle.kts` 里应用。入口实现的是 `Plugin<Settings>`，配置阶段的日志也能滤到。
-
-`pluginManagement.repositories` 需要能解析到 Maven Central，并且 `mavenCentral()` 要放在 `gradlePluginPortal()` 前面：
+插件发布在 [JitPack](https://jitpack.io)。这个仓库在 JitPack 上按 tag 单独构建一个插件，对外坐标是 `com.github.Primer1889:aabResPlugin`，版本是 git tag `logfilter-1.0.4`。入口实现的是 `Plugin<Settings>`，要写在使用方工程的 `settings.gradle.kts` 里，配置阶段的日志也能滤到。
 
 ```kotlin
 pluginManagement {
     repositories {
+        google()
         mavenCentral()
         gradlePluginPortal()
-        google()
+        maven {
+            url = uri("https://jitpack.io")
+            content { includeGroup("com.github.Primer1889") }
+        }
+    }
+    resolutionStrategy {
+        eachPlugin {
+            if (requested.id.id == "io.github.primer1889.logfilter") {
+                useModule("com.github.Primer1889:aabResPlugin:${requested.version}")
+            }
+        }
     }
 }
 
 plugins {
-    id("io.github.primer1889.logfilter") version "1.0.4"
+    id("io.github.primer1889.logfilter") version "logfilter-1.0.4"
 }
 ```
 
@@ -96,10 +105,14 @@ IDE 那一层只过滤、不计数，避免同一条日志在命令行和 IDE �
 
 ## 发布
 
-与 `resguard-plugin` 相同，使用 `com.vanniktech.maven.publish` 上传到 Maven Central 命名空间 `io.github.primer1889`。在 `logfilter` 目录执行：
+JitPack 按 git tag 构建。推送到 `dev/loginfilter`，且改动落在 `logfilter/**`、`jitpack.yml` 或 `.github/workflows/logfilter.yml` 时，工作流会把补丁版本加一，提交后打 tag `logfilter-1.0.4` 这种名字，再等 JitPack 构建完成。仓库里还有别的插件，所以 tag 带 `logfilter-` 前缀。`rremove-` 开头的 tag 仍只构建 rremove。
+
+仓库根目录的 `jitpack.yml` 用 JDK 17 和 Gradle 8.11.1，按 tag 前缀进入对应目录执行 `publishToMavenLocal`。JitPack 传入的 `-Pversion` 就是这个 tag。
+
+本地检查安装到本机 Maven 仓库的产物：
 
 ```bash
-gradle publishAndReleaseToMavenCentral
+gradle publishToMavenLocal
 ```
 
-凭证和 GPG 不要写进仓库，配置见 `resguard-plugin/PUBLISHING.md`。推送到 `dev/loginfilter` 且改动落在 `logfilter/**` 时，`.github/workflows/logfilter.yml` 会把补丁版本加一后发布。
+不传 `-Pversion` 时，版本是 `build.gradle.kts` 里的 `publishedVersion`。
