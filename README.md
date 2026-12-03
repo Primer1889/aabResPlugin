@@ -10,10 +10,10 @@ Android Gradle 资源混淆打包插件，兼容 **AGP 7+ / AGP 8+**，
 | 说明 | 值                                            |
 |---|----------------------------------------------|
 | Gradle 插件 ID | `io.github.primer1889`                       |
-| 版本 | `1.0.10`（Maven Central 最新发布）                  |
-| Maven 坐标（实现） | `io.github.primer1889:resguard-plugin:1.0.10` |
+| 版本 | `1.0.11`（Maven Central 最新发布）                  |
+| Maven 坐标（实现） | `io.github.primer1889:resguard-plugin:1.0.11` |
 
-Maven Central 上的 `1.0.10` 还不包含其后提交的能力：全类型资源名混淆、`resGuardBundleRelease` 兼容任务名、每次打包随机且不与已有资源冲突的路径映射。这些以当前源码为准。
+Maven Central 上的 `1.0.11` 还不包含其后提交的能力：全类型资源名混淆、`resGuardBundleRelease` 兼容任务名、每次打包随机且不与已有资源冲突的路径映射。这些以当前源码为准。
 
 **1. `settings.gradle.kts`：** 必须在 `pluginManagement.repositories` 中包含 **`mavenCentral()`**。本插件**未**发布到 Gradle Plugin Portal，若把 `gradlePluginPortal()` 放在 `mavenCentral()` 之前，可能导致解析失败；建议将 **`mavenCentral()` 放在首位**。
 
@@ -39,10 +39,10 @@ pluginManagement {
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
-    id("io.github.primer1889") version "1.0.10"
+    id("io.github.primer1889") version "1.0.11"
 }
 
-// 插件配置。idObfuscateList 在 1.0.10 发布包里还不存在，使用当前源码时才会生效。
+// 插件配置。idObfuscateList 在 1.0.11 发布包里还不存在，使用当前源码时才会生效。
 resGuard {
     enable = true
     verbose = false
