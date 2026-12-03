@@ -1,4 +1,4 @@
-name: Android CI
+name: Res Guard CI
 run-name: 发布 ResGuard 插件到 JitPack 🚀
 
 on:

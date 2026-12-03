@@ -1,4 +1,4 @@
-name: rremove CI
+name: R Remove CI
 run-name: 发布 RRemove 插件到 JitPack 🚀
 
 on:
