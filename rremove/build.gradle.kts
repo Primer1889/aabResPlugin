@@ -1,18 +1,35 @@
+import org.gradle.api.publish.maven.MavenPublication
+import org.gradle.api.publish.maven.tasks.PublishToMavenLocal
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     kotlin("jvm") version "2.1.20"
     `java-gradle-plugin`
-    signing
-    id("com.vanniktech.maven.publish") version "0.34.0"
+    `maven-publish`
 }
 
-group = "io.github.primer1889"
-version = "1.0.2"
+// JitPack 通过 -Pgroup / -Pversion 传入坐标。默认版本只给本地发布用，线上版本是 git tag。
+val jitpackGroup = "com.github.Primer1889.aabResPlugin"
+val publishedVersion = "1.0.2"
+
+val requestedGroup = providers.gradleProperty("group").orNull
+group = if (requestedGroup.isNullOrBlank() || requestedGroup == "unspecified") {
+    jitpackGroup
+} else {
+    requestedGroup
+}
+
+val requestedVersion = providers.gradleProperty("version").orNull
+version = if (requestedVersion.isNullOrBlank() || requestedVersion == "unspecified") {
+    publishedVersion
+} else {
+    requestedVersion
+}
 
 java {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17
+    withSourcesJar()
 }
 
 kotlin {
@@ -46,49 +63,40 @@ gradlePlugin {
     }
 }
 
-// ---- Maven Central：通过 Central Portal API 上传（com.vanniktech.maven.publish）----
-val pomName = "rremove"
-val pomDescription = "AGP 8+ 的 R 类瘦身插件。在 dex 之前删除配置名单里没有外部引用的 R 字段，并输出删除报告。"
-val pomUrl = "https://github.com/Primer1889/aabResPlugin"
-val pomScmUrl = "https://github.com/Primer1889/aabResPlugin"
-
-mavenPublishing {
-    publishToMavenCentral(automaticRelease = false)
-    signAllPublications()
-
-    pom {
-        name.set(pomName)
-        description.set(pomDescription)
-        url.set(pomUrl)
-        licenses {
-            license {
-                name.set("The Apache License, Version 2.0")
-                url.set("https://www.apache.org/licenses/LICENSE-2.0.txt")
-            }
+publishing {
+    publications.withType<MavenPublication>().configureEach {
+        if (name != "pluginMaven") {
+            return@configureEach
         }
-        developers {
-            developer {
-                id.set("aabres")
-                name.set("aabres")
+        artifactId = "rremove"
+        pom {
+            name.set("rremove")
+            description.set("AGP 8+ 的 R 类瘦身插件。在 dex 之前删除配置名单里没有外部引用的 R 字段，并输出删除报告。")
+            url.set("https://github.com/Primer1889/aabResPlugin")
+            licenses {
+                license {
+                    name.set("The Apache License, Version 2.0")
+                    url.set("https://www.apache.org/licenses/LICENSE-2.0.txt")
+                }
             }
-        }
-        scm {
-            connection.set("scm:git:git://github.com/Primer1889/aabResPlugin.git")
-            developerConnection.set("scm:git:ssh://git@github.com/Primer1889/aabResPlugin.git")
-            url.set(pomScmUrl)
+            developers {
+                developer {
+                    id.set("aabres")
+                    name.set("aabres")
+                }
+            }
+            scm {
+                connection.set("scm:git:git://github.com/Primer1889/aabResPlugin.git")
+                developerConnection.set("scm:git:ssh://git@github.com/Primer1889/aabResPlugin.git")
+                url.set("https://github.com/Primer1889/aabResPlugin")
+            }
         }
     }
 }
 
-signing {
-    useGpgCmd()
-}
-
-publishing {
-    repositories {
-        maven {
-            name = "local"
-            url = uri(rootProject.layout.buildDirectory.dir("repo"))
-        }
+// 插件 marker 的 group 是插件 ID。JitPack 只提供 com.github.* 模块，不发布这份 marker。
+tasks.withType<PublishToMavenLocal>().configureEach {
+    if (name.contains("PluginMarker")) {
+        enabled = false
     }
 }

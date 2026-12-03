@@ -10,19 +10,40 @@ AGP 8+ 的 R 类瘦身插件，对应 ByteX [shrink-r-plugin](https://github.com
 R 类自己的 `<clinit>` 给字段赋值不算外部引用。只要还有 `GETSTATIC` 或其它字段指令，字段就保留。资源表不改。
 
 插件 ID：`io.github.primer1889.rremove`  
-Maven 坐标：`io.github.primer1889:rremove:1.0.2.1`  
+JitPack 坐标：`com.github.Primer1889.aabResPlugin:rremove:rremove-1.0.2`  
 入口：`com.aabres.rremove.RRemovePlugin`
 
 `assemble` 和 `bundle` 都会走这次 class 变换，不用再改打好的 APK。
 
 ## 接入
 
-插件发布在 Maven Central，没有发布到 Gradle Plugin Portal。`pluginManagement.repositories` 里 `mavenCentral()` 要放在 `gradlePluginPortal()` 前面。
+插件发布在 [JitPack](https://jitpack.io)。坐标是 `com.github.Primer1889.aabResPlugin:rremove`，版本是 git tag `rremove-1.0.2`。插件 ID 仍是 `io.github.primer1889.rremove`，要在 `settings.gradle.kts` 里把这个 ID 映射到 JitPack 模块。
+
+```kotlin
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+        maven {
+            url = uri("https://jitpack.io")
+            content { includeGroup("com.github.Primer1889.aabResPlugin") }
+        }
+    }
+    resolutionStrategy {
+        eachPlugin {
+            if (requested.id.id == "io.github.primer1889.rremove") {
+                useModule("com.github.Primer1889.aabResPlugin:rremove:${requested.version}")
+            }
+        }
+    }
+}
+```
 
 ```kotlin
 plugins {
     id("com.android.application")
-    id("io.github.primer1889.rremove") version "1.0.2.1"
+    id("io.github.primer1889.rremove") version "rremove-1.0.2"
 }
 
 rremove {
@@ -141,10 +162,14 @@ com.tencent.turingfd.sdk.R.drawable.vigame_unused = 0x7f0803a9 (com/tencent/turi
 
 ## 发布
 
-与 `resguard-plugin` 相同，使用 `com.vanniktech.maven.publish` 上传到 Maven Central 命名空间 `io.github.primer1889`。在 `rremove` 目录执行：
+JitPack 按 git tag 构建，不上传 Maven Central，也不需要 GPG。推送到 `dev/rremove`，且改动落在 `rremove/**`、`jitpack.yml` 或 `.github/workflows/rremove.yml` 时，工作流会把补丁版本加一，提交后打 tag `rremove-1.0.2` 这种名字，再等 JitPack 构建完成。仓库里还有别的插件，所以 tag 带 `rremove-` 前缀。
+
+仓库根目录的 `jitpack.yml` 用 JDK 17 和 Gradle 8.11.1，在 `rremove` 目录执行 `publishToMavenLocal`。JitPack 传入的 `-Pversion` 就是这个 tag。
+
+本地检查安装到本机 Maven 仓库的产物：
 
 ```bash
-gradle publishAndReleaseToMavenCentral
+gradle publishToMavenLocal
 ```
 
-凭证和 GPG 不要写进仓库，配置见 [PUBLISHING.md](../resguard-plugin/PUBLISHING.md)。推送到 `dev/rremove` 且改动落在 `rremove/**` 时，`../.github/workflows/rremove.yml` 会把补丁版本加一后发布。
+不传 `-Pversion` 时，版本是 `build.gradle.kts` 里的 `publishedVersion`。

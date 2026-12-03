@@ -1,0 +1,5 @@
+# JitPack 只读仓库根目录的这个文件。目前只构建 rremove。
+jdk:
+  - openjdk17
+install:
+  - curl -fsSL -o /tmp/gradle-8.11.1-bin.zip https://services.gradle.org/distributions/gradle-8.11.1-bin.zip && (cd /tmp && jar xf gradle-8.11.1-bin.zip) && /tmp/gradle-8.11.1/bin/gradle --no-daemon -p rremove build publishToMavenLocal -Pgroup=com.github.Primer1889.aabResPlugin -Pversion="$VERSION"
