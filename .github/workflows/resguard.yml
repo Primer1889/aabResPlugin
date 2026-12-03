@@ -3,10 +3,10 @@ run-name: 支持资源 Id 混淆，优化映射生成 🚀
 
 on:
   push:
-    branches: [ "master" ]
+    branches: [ "dev/resguard" ]
     paths:
       - "resguard-plugin/**"
-      - ".github/workflows/android.yml"
+      - ".github/workflows/resguard.yml"
   workflow_dispatch:
 
 concurrency:
