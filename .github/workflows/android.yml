@@ -1,9 +1,9 @@
 name: Android CI
-run-name: Linux 发布 🚀
+run-name: 支持资源 Id 混淆，优化映射生成 🚀
 
 on:
   push:
-    branches: [ "dev_1202" ]
+    branches: [ "master" ]
     paths:
       - "resguard-plugin/**"
       - ".github/workflows/android.yml"
