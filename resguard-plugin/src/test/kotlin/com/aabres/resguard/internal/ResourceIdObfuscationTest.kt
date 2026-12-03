@@ -20,14 +20,16 @@ class ResourceIdObfuscationTest {
     private val logger = Logging.getLogger(ResourceIdObfuscationTest::class.java)
 
     @Test
-    fun wildcardMatchesVigameIdsOnly() {
+    fun wildcardMatchesEntryNameAcrossTypes() {
         val matcher = IdNameMatcher(listOf("vigame*"))
-        assertTrue(matcher.matches("vigame_splash_container"))
-        assertTrue(matcher.matches("vigame"))
-        assertFalse(matcher.matches("other_button"))
-        assertFalse(matcher.matches(""))
-        assertTrue(IdNameMatcher(listOf("id/vigame*")).matches("vigame_splash_bg"))
-        assertFalse(IdNameMatcher(emptyList()).matches("vigame_splash_container"))
+        assertTrue(matcher.matches("id", "vigame_splash_container"))
+        assertTrue(matcher.matches("string", "vigame_health_title"))
+        assertTrue(matcher.matches("color", "vigame"))
+        assertFalse(matcher.matches("string", "app_name"))
+        assertFalse(matcher.matches("id", ""))
+        assertTrue(IdNameMatcher(listOf("id/vigame*")).matches("id", "vigame_splash_bg"))
+        assertFalse(IdNameMatcher(listOf("id/vigame*")).matches("string", "vigame_health_title"))
+        assertFalse(IdNameMatcher(emptyList()).matches("id", "vigame_splash_container"))
     }
 
     @Test
@@ -282,15 +284,156 @@ class ResourceIdObfuscationTest {
         val result = ArscRewriter.rewrite(arsc, emptyMap(), listOf("vigame*"))
         assertNotNull(result)
         assertEquals("id/a", result!!.nameMapping["id/vigame_splash_container"])
-        assertTrue(containsUtf16(result.bytes, "vigame_splash_container"))
-        assertEquals(listOf(1), entryKeys(result.bytes, typeId = 1))
+        assertEquals("string/a", result.nameMapping["string/vigame_splash_container"])
+        assertFalse(containsUtf16(result.bytes, "vigame_splash_container"))
+        assertEquals(listOf(0), entryKeys(result.bytes, typeId = 1))
         assertEquals(listOf(0), entryKeys(result.bytes, typeId = 2))
+    }
+
+    @Test
+    fun resourcesPbRenamesMatchingStringAndKeepsValue() {
+        val table = Resources.ResourceTable.newBuilder()
+            .addPackage(
+                Resources.Package.newBuilder()
+                    .setPackageId(Resources.PackageId.newBuilder().setId(0x7f))
+                    .addType(
+                        Resources.Type.newBuilder()
+                            .setName("string")
+                            .addEntry(stringEntry("vigame_health_title", 0x0368, "健康提示"))
+                            .addEntry(stringEntry("app_name", 0x0001, "Demo"))
+                    )
+            )
+            .build()
+
+        val registry = ResourceMappingRegistry()
+        val result = AabResourceTableRewriter.rewriteResourcesPb(
+            "base/resources.pb",
+            table.toByteArray(),
+            emptyMap(),
+            StringBuilder(),
+            logger,
+            registry,
+            listOf("vigame*")
+        )
+        assertNotNull(result)
+        val type = Resources.ResourceTable.parseFrom(result).getPackage(0).getType(0)
+        assertEquals("string", type.name)
+        val renamed = type.getEntry(0)
+        assertEquals("a", renamed.name)
+        assertEquals(0x0368, renamed.entryId.id)
+        assertEquals("健康提示", renamed.getConfigValue(0).value.item.str.value)
+        assertEquals("app_name", type.getEntry(1).name)
+
+        val sink = StringBuilder()
+        registry.appendToMappingSink(sink)
+        assertEquals(
+            "## 资源 ID 映射\nstring/vigame_health_title -> string/a\n",
+            sink.toString()
+        )
+    }
+
+    @Test
+    fun sameTypeDoesNotReuseExistingEntryName() {
+        val table = Resources.ResourceTable.newBuilder()
+            .addPackage(
+                Resources.Package.newBuilder()
+                    .addType(
+                        Resources.Type.newBuilder()
+                            .setName("string")
+                            .addEntry(stringEntry("a", 1, "kept"))
+                            .addEntry(stringEntry("vigame_health_title", 2, "标题"))
+                    )
+                    .addType(
+                        Resources.Type.newBuilder()
+                            .setName("id")
+                            .addEntry(idEntry("vigame_splash_bg", 3))
+                    )
+            )
+            .build()
+        val result = AabResourceTableRewriter.rewriteResourcesPb(
+            "base/resources.pb",
+            table.toByteArray(),
+            emptyMap(),
+            StringBuilder(),
+            logger,
+            null,
+            listOf("vigame*")
+        )
+        assertNotNull(result)
+        val out = Resources.ResourceTable.parseFrom(result)
+        val strings = out.getPackage(0).getType(0)
+        assertEquals("a", strings.getEntry(0).name)
+        assertEquals("b", strings.getEntry(1).name)
+        assertEquals("c", out.getPackage(0).getType(1).getEntry(0).name)
+    }
+
+    @Test
+    fun protoXmlRewritesStringReference() {
+        val xml = Resources.XmlNode.newBuilder()
+            .setElement(
+                Resources.XmlElement.newBuilder()
+                    .setName("TextView")
+                    .addAttribute(
+                        Resources.XmlAttribute.newBuilder()
+                            .setName("text")
+                            .setValue("@string/vigame_health_title")
+                            .setCompiledItem(
+                                Resources.Item.newBuilder().setRef(
+                                    Resources.Reference.newBuilder()
+                                        .setName("string/vigame_health_title")
+                                )
+                            )
+                    )
+            )
+            .build()
+        val out = CompiledXmlRewriter.rewrite(
+            xml.toByteArray(),
+            mapOf("string/vigame_health_title" to "string/a")
+        )
+        assertNotNull(out)
+        val attr = Resources.XmlNode.parseFrom(out).element.getAttribute(0)
+        assertEquals("@string/a", attr.value)
+        assertEquals("string/a", attr.compiledItem.ref.name)
+    }
+
+    @Test
+    fun arscRenamesMatchingStringInPlace() {
+        val arsc = minimalArsc(
+            types = listOf("id", "string"),
+            keys = listOf("vigame_splash_bg", "vigame_health_title", "app_name"),
+            typeChunks = listOf(
+                typeChunk(typeId = 1, entries = listOf(simpleEntry(0))),
+                typeChunk(typeId = 2, entries = listOf(simpleEntry(1), simpleEntry(2)))
+            )
+        )
+        val result = ArscRewriter.rewrite(arsc, emptyMap(), listOf("vigame*"))
+        assertNotNull(result)
+        assertEquals("string/b", result!!.nameMapping["string/vigame_health_title"])
+        assertEquals("id/a", result.nameMapping["id/vigame_splash_bg"])
+        assertFalse(result.nameMapping.containsKey("string/app_name"))
+        assertFalse(containsUtf16(result.bytes, "vigame_health_title"))
+        assertTrue(containsUtf16(result.bytes, "app_name"))
+        assertEquals(listOf(1, 2), entryKeys(result.bytes, typeId = 2))
     }
 
     private fun idEntry(name: String, entryId: Int): Resources.Entry.Builder =
         Resources.Entry.newBuilder()
             .setName(name)
             .setEntryId(Resources.EntryId.newBuilder().setId(entryId))
+
+    private fun stringEntry(name: String, entryId: Int, value: String): Resources.Entry.Builder =
+        Resources.Entry.newBuilder()
+            .setName(name)
+            .setEntryId(Resources.EntryId.newBuilder().setId(entryId))
+            .addConfigValue(
+                Resources.ConfigValue.newBuilder().setValue(
+                    Resources.Value.newBuilder().setItem(
+                        Resources.Item.newBuilder().setStr(
+                            Resources.String.newBuilder().setValue(value)
+                        )
+                    )
+                )
+            )
 
     private fun containsUtf16(bytes: ByteArray, text: String): Boolean {
         val needle = text.toByteArray(Charsets.UTF_16LE)

@@ -15,7 +15,8 @@ import java.nio.ByteOrder
  *    - 白名单 `layout` 混排时另建 `layout` typeId，已混淆条目用短目录 type。
  * 3. **key 字符串池**：仅对全部路径均参与混淆的 entry 改 Name；白名单保持原名。
  *    - 引用了已改名文件路径的 entry 会重命名；`style` 类型（COMPLEX）条目会整体重命名。
- *    - `id` 类型里命中 [idObfuscatePatterns] 的条目改 Name。数值资源 ID（entry 下标）不变。
+ *    - 任意类型里，条目名命中 [idObfuscatePatterns] 就改 Name，例如 id、string。
+ *      数值资源 ID（entry 下标）不变。同一 key 字符串只被部分类型命中时，不为其它类型改名。
  *    其它 strings/colors/dimens 仍保持原名，避免 `Resources.getIdentifier()` 误伤。
  *
  * 参考：
@@ -232,8 +233,7 @@ internal object ArscRewriter {
         val keyTypeNames = HashMap<Int, String>()
         val keyNewZipPaths = HashMap<Int, String>()
         val keyTypes = HashMap<Int, MutableSet<String>>()
-        val idKeys = HashSet<Int>()
-        val idKeyHasCompact = HashSet<Int>()
+        val compactKeys = HashSet<Int>()
         var p = restStart
         while (p + 8 <= restEnd) {
             val cType = buf.getShort(p).toInt() and 0xFFFF
@@ -246,7 +246,7 @@ internal object ArscRewriter {
                 )
                 collectKeyUsage(
                     arsc, p, cSize, typePool.strings,
-                    keyTypes, idKeys, idKeyHasCompact
+                    keyTypes, compactKeys
                 )
             }
             p += cSize
@@ -259,19 +259,25 @@ internal object ArscRewriter {
         )
         val needsTypeWork = typePlan.poolRenameByTypeId.isNotEmpty() ||
             typePlan.mixedWhitelistTypeId.isNotEmpty()
-        val idPlans = selectIdKeys(
-            idKeys, keyTypes, keyPool.strings, idObfuscatePatterns, keysToRename
+        val namePlans = selectPatternKeys(
+            keyTypes, keyPool.strings, idObfuscatePatterns, keysToRename
         )
 
-        if (keysToRename.isEmpty() && !needsTypeWork && idPlans.isEmpty()) {
+        if (keysToRename.isEmpty() && !needsTypeWork && namePlans.isEmpty()) {
             return PackageRewriteResult(arsc.copyOfRange(pkgStart, pkgStart + pkgSize), 0, 0, emptyMap())
         }
 
         val nameGen = NameGenerator()
-        val usedNames = HashSet<String>().apply {
-            addAll(keyPool.strings)
-            addAll(typePlan.typePool.filter { it.isNotEmpty() })
+        val usedByType = HashMap<String, MutableSet<String>>()
+        for ((key, types) in keyTypes) {
+            if (key < 0 || key >= keyPool.strings.size) continue
+            val entryName = keyPool.strings[key]
+            for (type in types) {
+                usedByType.getOrPut(type) { HashSet() }.add(entryName)
+            }
         }
+        val typeNames = typePlan.typePool.filter { it.isNotEmpty() }.toSet()
+        for (occupied in usedByType.values) occupied.addAll(typeNames)
         val newTypeStrings = typePlan.typePool.toList()
         var typeChanged = typePlan.poolRenameByTypeId.size + typePlan.mixedWhitelistTypeId.size
         val typeStrBytes = if (typeChanged > 0 || typePlan.mixedWhitelistTypeId.isNotEmpty()) {
@@ -298,44 +304,48 @@ internal object ArscRewriter {
             if (idx < 0 || idx >= newKeyStrings.size) continue
             val oldName = newKeyStrings[idx]
             val fromPath = keyNewZipPaths[idx]?.let(ResourceMapping::obfuscatedNamesFromZipPath)
-            val newName = if (fromPath != null) {
-                fromPath.second
-            } else {
-                var n: String
-                do {
-                    n = nameGen.next()
-                } while (n in usedNames)
-                n
+            val types = keyTypes[idx]?.toSet().orEmpty().ifEmpty {
+                setOf(keyTypeNames[idx] ?: "res")
             }
-            if (newName !in usedNames) usedNames.add(newName)
-            usedNames.remove(oldName)
+            val newName = UniqueEntryNames.allocateShared(
+                types = types,
+                oldName = oldName,
+                usedByType = usedByType,
+                preferred = fromPath?.second,
+                nameGen = nameGen
+            )
             newKeyStrings[idx] = newName
             if (oldName != newName) {
-                val oldType = keyTypeNames[idx] ?: "res"
-                nameMapping["$oldType/$oldName"] = "$oldType/$newName"
+                for (type in types) {
+                    nameMapping["$type/$oldName"] = "$type/$newName"
+                }
             }
             changed++
         }
 
-        val idIndexPatches = LinkedHashMap<Int, Int>()
-        for (plan in idPlans) {
-            var newName: String
-            do {
-                newName = nameGen.next()
-            } while (newName in usedNames)
-            if (plan.shared) {
+        val retargetByType = LinkedHashMap<String, MutableMap<Int, Int>>()
+        for (plan in namePlans) {
+            if (plan.retarget && plan.key in compactKeys && newKeyStrings.size > 0xFFFF) continue
+            val newName = UniqueEntryNames.allocateShared(
+                types = plan.types,
+                oldName = plan.oldName,
+                usedByType = usedByType,
+                preferred = null,
+                nameGen = nameGen
+            )
+            if (plan.retarget) {
                 val newIdx = newKeyStrings.size
-                if (plan.key in idKeyHasCompact && newIdx > 0xFFFF) continue
-                usedNames.add(newName)
                 newKeyStrings.add(newName)
-                idIndexPatches[plan.key] = newIdx
+                for (type in plan.types) {
+                    retargetByType.getOrPut(type) { LinkedHashMap() }[plan.key] = newIdx
+                }
             } else {
-                usedNames.add(newName)
-                usedNames.remove(plan.oldName)
                 newKeyStrings[plan.key] = newName
             }
             if (plan.oldName != newName) {
-                nameMapping["id/${plan.oldName}"] = "id/$newName"
+                for (type in plan.types) {
+                    nameMapping["$type/${plan.oldName}"] = "$type/$newName"
+                }
             }
             changed++
         }
@@ -361,12 +371,17 @@ internal object ArscRewriter {
         } else {
             listOf(arsc.copyOfRange(restStart, restEnd)) to emptyMap<Int, Int>()
         }
-        val idTypeId = typePool.strings.indexOfFirst { it.equals("id", ignoreCase = true) }
-            .let { if (it >= 0) it + 1 else -1 }
-        val patchedBody = if (idIndexPatches.isEmpty() || idTypeId <= 0) {
-            bodyChunks
-        } else {
-            bodyChunks.map { patchIdEntryKeys(it, idTypeId, idIndexPatches) }
+        val typeIdByName = LinkedHashMap<String, Int>()
+        typePool.strings.forEachIndexed { index, name ->
+            if (name.isNotEmpty()) typeIdByName.putIfAbsent(name, index + 1)
+        }
+        val patchedBody = bodyChunks.map { chunk ->
+            var current = chunk
+            for ((typeName, patches) in retargetByType) {
+                val typeId = typeIdByName[typeName] ?: continue
+                current = patchIdEntryKeys(current, typeId, patches)
+            }
+            current
         }
 
         val newPkgSize = pkgHeaderSize + typeStrBytes.size + newKeyPoolBytes.size +
@@ -464,33 +479,40 @@ internal object ArscRewriter {
         return result
     }
 
-    private data class IdKeyPlan(val key: Int, val oldName: String, val shared: Boolean)
+    private data class NameKeyPlan(
+        val key: Int,
+        val oldName: String,
+        val types: Set<String>,
+        /** 这个 key 字符串还被未命中的类型使用，不能原地改写。 */
+        val retarget: Boolean
+    )
 
     /**
-     * 选出需要改名的 id key。key 字符串若还被其它 type 使用，则不能原地改写，改走新增字符串并回写 entry。
+     * 选出名称命中规则的 key。不限类型。
+     * 若同一字符串还被其它未命中的类型使用，则只给命中的类型换新字符串。
      */
-    private fun selectIdKeys(
-        idKeys: Set<Int>,
+    private fun selectPatternKeys(
         keyTypes: Map<Int, Set<String>>,
         keyStrings: List<String>,
         patterns: List<String>,
         alreadyRenamed: Set<Int>
-    ): List<IdKeyPlan> {
-        if (idKeys.isEmpty() || patterns.isEmpty()) return emptyList()
+    ): List<NameKeyPlan> {
+        if (keyTypes.isEmpty() || patterns.isEmpty()) return emptyList()
         val matcher = IdNameMatcher(patterns)
-        val plans = ArrayList<IdKeyPlan>()
-        for (key in idKeys.sorted()) {
+        val plans = ArrayList<NameKeyPlan>()
+        for (key in keyTypes.keys.sorted()) {
             if (key in alreadyRenamed || key < 0 || key >= keyStrings.size) continue
             val oldName = keyStrings[key]
-            if (!matcher.matches(oldName)) continue
-            val shared = keyTypes[key].orEmpty().any { !it.equals("id", ignoreCase = true) }
-            plans += IdKeyPlan(key, oldName, shared)
+            val types = keyTypes[key].orEmpty()
+            val matched = types.filter { matcher.matches(it, oldName) }.toSet()
+            if (matched.isEmpty()) continue
+            plans += NameKeyPlan(key, oldName, matched, retarget = matched.size != types.size)
         }
         return plans
     }
 
     /**
-     * 记录每个 key 被哪些 type 使用，并收集 type 为 id 的 key。compact entry 的 key 在 size 字段里。
+     * 记录每个 key 被哪些 type 使用。compact entry 的 key 在 size 字段里。
      */
     private fun collectKeyUsage(
         arsc: ByteArray,
@@ -498,8 +520,7 @@ internal object ArscRewriter {
         chunkSize: Int,
         typePoolStrings: List<String>,
         keyTypes: MutableMap<Int, MutableSet<String>>,
-        idKeys: MutableSet<Int>,
-        idKeyHasCompact: MutableSet<Int>
+        compactKeys: MutableSet<Int>
     ) {
         val buf = ByteBuffer.wrap(arsc).order(ByteOrder.LITTLE_ENDIAN)
         val chunkHeaderSize = buf.getShort(chunkStart + 2).toInt() and 0xFFFF
@@ -533,7 +554,6 @@ internal object ArscRewriter {
             }
         }
 
-        val isId = typeName.equals("id", ignoreCase = true)
         for (off in offsets) {
             if (off == NO_ENTRY_U32) continue
             val entryPos = chunkStart + entriesStart + off
@@ -548,10 +568,7 @@ internal object ArscRewriter {
             }
             if (key < 0) continue
             keyTypes.getOrPut(key) { HashSet() }.add(typeName)
-            if (isId) {
-                idKeys.add(key)
-                if (compact) idKeyHasCompact.add(key)
-            }
+            if (compact) compactKeys.add(key)
         }
     }
 

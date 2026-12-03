@@ -2,7 +2,6 @@ package com.aabres.resguard.internal
 
 import org.gradle.api.logging.Logger
 import java.io.BufferedOutputStream
-import java.util.Random
 import java.io.File
 import java.io.FileOutputStream
 import java.util.zip.CRC32
@@ -110,8 +109,8 @@ internal object ResObfuscator {
             "[ResGuard] 扫描完成：共 ${originalEntries.size} 个条目，其中 $resScopeCount 个落在 $resPrefix 范围内"
         )
 
-        // 路径和文件名每次打包重新随机。资源表里的文件型 entry 名跟这里的文件名走，所以会一起变。
-        val generator = NameGenerator(random = Random())
+        // 路径和文件名每次打包重新随机，但不能占用包里已经存在的目录名或文件名。
+        val generator = NameGenerator.randomAvoiding(existingResNames(originalEntries, resPrefix))
         val dirNameCache = HashMap<String, String>()
         val mappingRegistry = ResourceMappingRegistry()
         val usedNewNames = HashSet<String>()
@@ -149,7 +148,7 @@ internal object ResObfuscator {
         val tablePayloadOverrides = HashMap<String, ByteArray>()
         val resourceIdRemap = LinkedHashMap<Int, Int>()
         if (idObfuscateList.isNotEmpty()) {
-            logger.lifecycle("[ResGuard] 资源 ID 混淆规则: ${idObfuscateList.joinToString()}")
+            logger.lifecycle("[ResGuard] 资源名称混淆规则: ${idObfuscateList.joinToString()}")
         }
         preRewriteResourceTables(
             input, pathMapping, mappingSink, logger, mappingRegistry, tablePayloadOverrides,
@@ -242,6 +241,28 @@ internal object ResObfuscator {
 
     private fun normalizeZipEntryName(name: String): String =
         name.replace('\\', '/').trimStart('/')
+
+    /** 已有资源目录、逻辑类型名、文件主名。新短名必须避开它们。 */
+    private fun existingResNames(entries: List<String>, resPrefix: String): Set<String> {
+        val names = HashSet<String>()
+        for (raw in entries) {
+            val normalized = normalizeZipEntryName(raw)
+            if (normalized.endsWith('/') || !normalized.startsWith(resPrefix)) continue
+            val inner = normalized.substring(resPrefix.length)
+            val slash = inner.indexOf('/')
+            if (slash <= 0) continue
+            val typeDir = inner.substring(0, slash)
+            val fileName = inner.substring(slash + 1)
+            if (typeDir.isNotEmpty()) {
+                names.add(typeDir)
+                val logicalType = typeDir.substringBefore('-')
+                if (logicalType.isNotEmpty()) names.add(logicalType)
+            }
+            val stem = fileName.substringBeforeLast('.')
+            if (stem.isNotEmpty() && !fileName.endsWith('/')) names.add(stem)
+        }
+        return names
+    }
 
     /** 避免 input 与 output 为同一路径时覆写损坏 ZIP。 */
     private fun resolveOutputFile(input: File, output: File): File {

@@ -13,7 +13,7 @@ import org.gradle.api.logging.Logger
  * entry 短名与 ZIP 新文件名一致；已混淆资源的 type 为 ZIP 短目录（如 aaa），白名单仍为 layout 等；
  * 另对 `style` 类型条目统一短名化（values 内联定义，无独立文件路径）。
  * 其它 string/color/dimen 等非文件型资源仍保持原名，避免 `Resources.getIdentifier()` 失效。
- * `id` 类型仅重命名 [idObfuscatePatterns] 命中的条目名，数值 ID 不变。
+ * `id`、`string` 等类型中，名称命中 [idObfuscatePatterns] 的条目会改名，数值 ID 不变。
  */
 internal object ApkResourceTableRewriter : ResObfuscator.Hook {
     override fun rewriteEntry(

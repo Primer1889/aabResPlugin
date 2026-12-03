@@ -74,7 +74,7 @@ internal class ResourceMappingRegistry {
      * 映射文件按三类分开：
      * - `## res 路径映射`：资源目录，如 `res/layout -> res/a`
      * - `## res 文件名映射`：资源文件；没有独立文件的条目（style）也写在这里
-     * - `## 资源 ID 映射`：`id/旧名 -> id/新名`
+     * - `## 资源 ID 映射`：按名称规则改写的条目，如 `id/旧名 -> id/新名`、`string/旧名 -> string/新名`
      */
     fun appendToMappingSink(mappingSink: StringBuilder) {
         if (entries.isEmpty() && pathIndex.isEmpty()) return
@@ -94,8 +94,9 @@ internal class ResourceMappingRegistry {
         for ((logical, entry) in entries) {
             val target = entry.xmlTarget ?: continue
             when {
-                logical.startsWith("id/") -> idLines += "$logical -> $target"
-                entry.newZipPath == null -> fileLines += "$logical -> $target"
+                entry.newZipPath != null -> Unit
+                logical.startsWith("style/") -> fileLines += "$logical -> $target"
+                else -> idLines += "$logical -> $target"
             }
         }
 

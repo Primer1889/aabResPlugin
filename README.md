@@ -1,7 +1,7 @@
 # aabResPlugin
 
 Android Gradle 资源混淆打包插件，兼容 **AGP 7+ / AGP 8+**，
-支持对 **APK** 与 **AAB**（App Bundle）构建产物进行资源路径短名混淆。
+支持对 **APK** 与 **AAB**（App Bundle）做资源路径、文件名混淆，并按名称规则改写资源表里的条目名。
 
 ## 快速使用
 
@@ -10,8 +10,10 @@ Android Gradle 资源混淆打包插件，兼容 **AGP 7+ / AGP 8+**，
 | 说明 | 值                                            |
 |---|----------------------------------------------|
 | Gradle 插件 ID | `io.github.primer1889`                       |
-| 版本 | `1.0.5`（当前最新版本）                              |
-| Maven 坐标（实现） | `io.github.primer1889:resguard-plugin:1.0.5` |
+| 版本 | `1.0.10`（Maven Central 最新发布）                  |
+| Maven 坐标（实现） | `io.github.primer1889:resguard-plugin:1.0.10` |
+
+Maven Central 上的 `1.0.10` 还不包含其后提交的能力：全类型资源名混淆、`resGuardBundleRelease` 兼容任务名、每次打包随机且不与已有资源冲突的路径映射。这些以当前源码为准。
 
 **1. `settings.gradle.kts`：** 必须在 `pluginManagement.repositories` 中包含 **`mavenCentral()`**。本插件**未**发布到 Gradle Plugin Portal，若把 `gradlePluginPortal()` 放在 `mavenCentral()` 之前，可能导致解析失败；建议将 **`mavenCentral()` 放在首位**。
 
@@ -37,25 +39,18 @@ pluginManagement {
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
-    id("io.github.primer1889") version "1.0.9"
+    id("io.github.primer1889") version "1.0.10"
 }
 
-//插件配置
+// 插件配置。idObfuscateList 在 1.0.10 发布包里还不存在，使用当前源码时才会生效。
 resGuard {
     enable = true
     verbose = false
     whiteList = setOf(
-        "AndroidManifest.xml",
-        "resources.arsc",
-        "resources.pb",
-        "META-INF/**",
-        "kotlin/**",
-        "assets/**",
-        "lib/**",
         "res/mipmap*/ic_launcher*",
         "res/drawable*/ic_launcher*"
     )
-    // 命中的资源 ID 名称会被改成短名，例如 vigame_splash_container。数值 ID 不变。
+    // 命中的资源条目名改成短名，不限 id / string 等类型。数值 ID 不变。
     idObfuscateList = setOf(
         "vigame*"
     )
@@ -76,12 +71,18 @@ android.enableResourceOptimizations=false
 ---
 
 ```bash
-# 构建 APK（resGuardReleaseApk）
-app:resguard:resGuardReleaseApk
+# 构建 APK。变体名在中间：resGuard<Variant>Apk
+./gradlew :app:resGuardReleaseApk
 
-# 构建 AAB（resGuardReleaseBundle）
-app:resguard:resGuardReleaseBundle
+# 构建 AAB。变体名在中间：resGuard<Variant>Bundle
+./gradlew :app:resGuardReleaseBundle
+
+# 兼容旧任务名。变体名在末尾：resGuardBundle<Variant>
+# 与 resGuardReleaseBundle 是同一个打包，不会再跑一遍混淆
+./gradlew :app:resGuardBundleRelease
 ```
+
+`debug` 变体对应 `resGuardDebugApk`、`resGuardDebugBundle`，旧名为 `resGuardBundleDebug`。
 
 构建完成后，映射文件输出到：
 
@@ -90,30 +91,40 @@ app/build/outputs/resguard/<variantName>/apk-mapping.txt
 app/build/outputs/resguard/<variantName>/bundle-mapping.txt
 ```
 
-映射按三类分开：
+映射按三类分开。下面是同一次打包里的样子，路径和文件名每次执行都会变：
 
 ```
 ## res 路径映射
-res/layout -> res/a
+base/res/layout -> base/res/bth
 
 ## res 文件名映射
-res/layout/activity_main.xml -> res/a/b.xml
-style/Theme.App -> style/c
+base/res/layout/vigame_splash_layout.xml -> base/res/bth/cfu.xml
+style/Theme.App -> style/a
 
 ## 资源 ID 映射
-id/vigame_splash_container -> id/d
+id/vigame_splash_container -> id/b
+string/vigame_health_title -> string/c
 ```
 
-`style` 这类没有独立文件的条目名称写在文件名映射里。
+- **路径映射、文件名映射**：每次执行 `resGuard*Bundle` / `resGuard*Apk` 都重新随机。任务不会复用上一次的混淆产物，所以输入没变时再打包，映射也会变。
+- **资源 ID 映射**：`idObfuscateList` 命中的条目，类型不限。`style` 没有独立文件，写在文件名映射里。这两类短名按 `a`、`b`、`c` 递增，不是随机串。
+- **不会和已有资源撞名**：
+  - 新目录名、新文件主名避开包里已有的资源目录、资源类型名和文件主名，并且本次生成的这些短名互不重复。
+  - 同一类型里的新条目名不会占用该类型还留着的名字。已经有 `string/a` 时，`string/vigame_health_title` 不会再改成 `string/a`。
+  - 不同类型可以同名，例如 `string/a` 和 `id/a` 可以同时存在。
+  - 文件型资源的条目名默认跟新文件主名一致。如果这个主名在该类型里已经被占用，条目名会另取一个空闲短名。
+- 只改资源表和 XML 里的名称，不改 `0x7f0a05da` 这种数值，因此 `R.id.xxx`、`R.string.xxx` 仍然有效。
 
 ## 配置项说明
 
 | 字段 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
 | `enable` | `Boolean` | `true` | 是否启用资源混淆 |
-| `whiteList` | `Set<String>` | 内置启动图标默认项 | 资源混淆白名单，命中的文件不改名 |
-| `idObfuscateList` | `Set<String>` | 空 | 资源 ID 名称混淆名单，命中的 `id` 才会改名 |
+| `whiteList` | `Set<String>` | 启动图标 | 命中的 **res 文件**不改路径、不改文件名 |
+| `idObfuscateList` | `Set<String>` | 空 | 命中的资源条目名改成短名，不限类型。空列表表示不按名称改 |
 | `verbose` | `Boolean` | `false` | 是否打印日志信息 |
+
+不写 `whiteList` 时，默认只跳过 `res/mipmap*/ic_launcher*` 和 `res/drawable*/ic_launcher*`。`AndroidManifest.xml`、`resources.arsc`、`resources.pb`、`dex`、`assets`、`lib` 本来就不会进入路径混淆，不必再写进白名单。
 
 白名单通配符：
 
@@ -128,14 +139,17 @@ res/drawable*/ic_launcher*
 res/*/mtrl_*
 ```
 
-资源 ID 规则同样使用这些通配符，匹配的是 `R.id` 的名称，不是数值：
+`idObfuscateList` 使用同样的通配符，匹配的是资源条目名，不是数值 ID：
 
 ```
 vigame*
-id/ad_*
+id/vigame*
+string/vigame*
 ```
 
-`vigame*` 会把 `vigame_splash_container` 改成短名。混淆只改资源表和 XML 里的名称，`0x7f0a070e` 这种数值 ID 保持不变，所以 `findViewById(R.id.xxx)` 仍然有效。用 `Resources.getIdentifier("原名称", "id", packageName)` 按字符串查找的代码会失效。未写入 `idObfuscateList` 的 ID 保持原名。
+`vigame*` 会改掉任意类型里以 `vigame` 开头的名字，例如 `id/vigame_splash_container`、`string/vigame_health_title`。`string/vigame*` 只处理 string，`id/vigame*` 只处理 id。未命中的名称保持原样。
+
+按原名调用 `Resources.getIdentifier("vigame_health_title", "string", packageName)` 会失效。文件型资源如果已经做了路径混淆，条目名跟新文件名走，不会再按这条规则改第二次；只有新文件主名和同类型已有条目冲突时，条目名才会改成另一个空闲短名。
 
 ## License
 

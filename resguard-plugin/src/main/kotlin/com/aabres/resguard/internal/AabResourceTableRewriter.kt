@@ -11,7 +11,8 @@ import org.gradle.api.logging.Logger
  * 2. 重写 `Entry.name`：
  *    - 至少有一个 configValue 引用了已改名文件路径的 Entry（文件型资源）；
  *    - `Type.name == "style"` 下的全部 Entry（values 内联 style，无 FileReference）；
- *    - `Type.name == "id"` 且条目名命中 [idObfuscatePatterns] 的 Entry。只改名称，不改 entry id。
+ *    - `Type.name` 为 id、string 或其它类型时，条目名命中 [idObfuscatePatterns] 就改名。
+ *    只改名称，不改 entry id，也不改类型名。
  *    bundletool 生成的 APK `resources.arsc` 中 Name 字段会与短名对齐。
  *
  * resources.pb 是 aapt2 生成的 protobuf 资源索引表
@@ -62,15 +63,17 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
             val pkg = builder.getPackageBuilder(pi)
             val styleTypeIndices = collectStyleTypeIndices(pkg)
             val nameGen = NameGenerator()
-            // 保留 package 中已有的 entry 名，避免生成冲突
-            val usedNames = HashSet<String>()
+            val usedByType = HashMap<String, MutableSet<String>>()
+            val typeNames = HashSet<String>()
             for (ti in 0 until pkg.typeCount) {
                 val type = pkg.getTypeBuilder(ti)
+                if (type.name.isNotEmpty()) typeNames.add(type.name)
+                val occupied = usedByType.getOrPut(type.name) { HashSet() }
                 for (ei in 0 until type.entryCount) {
-                    val entry = type.getEntryBuilder(ei)
-                    usedNames.add(entry.name)
+                    occupied.add(type.getEntryBuilder(ei).name)
                 }
             }
+            for (occupied in usedByType.values) occupied.addAll(typeNames)
 
             for (ti in 0 until pkg.typeCount) {
                 val type = pkg.getTypeBuilder(ti)
@@ -92,42 +95,39 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
                     val sampleNewZipPath = entryFilePaths.firstNotNullOfOrNull {
                         ResourceMapping.lookupMappedZipPath(strippedMapping, it)
                     }
-                    val obfuscateId = isIdTypeName(type.name) && idMatcher.matches(entry.name)
-                    val renameEntryName = obfuscateId || obfuscateStyleType ||
-                        (entryFilePaths.isNotEmpty() &&
-                            entryFilePaths.all {
-                                ResourceMapping.isPathScheduledForObfuscation(strippedMapping, it)
-                            })
+                    val renameByFile = entryFilePaths.isNotEmpty() &&
+                        entryFilePaths.all {
+                            ResourceMapping.isPathScheduledForObfuscation(strippedMapping, it)
+                        }
+                    // 文件型资源已经按路径改名时，沿用文件短名，避免和路径映射各改各的。
+                    val obfuscateByPattern = !renameByFile &&
+                        !obfuscateStyleType &&
+                        idMatcher.matches(type.name, entry.name)
+                    val renameEntryName = obfuscateByPattern || obfuscateStyleType || renameByFile
 
                     if (renameEntryName) {
                         val oldName = entry.name
-                        val typeLabel = when {
-                            obfuscateId -> ID_TYPE_NAME
-                            type.name.isNotEmpty() -> type.name
-                            else -> STYLE_TYPE_NAME
+                        val typeLabel = type.name.ifEmpty {
+                            if (obfuscateStyleType) STYLE_TYPE_NAME else ID_TYPE_NAME
                         }
-                        // style 无独立文件路径语义，即使引用 values/*.xml 也勿用路径派生 entry 名
-                        val fromPath = if (obfuscateStyleType || obfuscateId) {
+                        // style 和无文件的名称规则都不从路径派生 entry 名
+                        val fromPath = if (obfuscateStyleType || obfuscateByPattern) {
                             null
                         } else {
                             sampleNewZipPath?.let(ResourceMapping::obfuscatedNamesFromZipPath)
                         }
-                        val newName = if (fromPath != null) {
-                            fromPath.second
-                        } else {
-                            var n: String
-                            do {
-                                n = nameGen.next()
-                            } while (n in usedNames)
-                            n
-                        }
-                        if (newName !in usedNames) usedNames.add(newName)
-                        usedNames.remove(oldName)
+                        val occupied = usedByType.getOrPut(type.name) { HashSet() }
+                        val newName = UniqueEntryNames.allocate(
+                            preferred = fromPath?.second,
+                            oldName = oldName,
+                            occupied = occupied,
+                            nameGen = nameGen
+                        )
                         entry.name = newName
                         // 不修改 Type.name：同 type 下白名单条目须保持 layout/drawable 等逻辑类型名。
                         if (oldName != newName) {
                             nameMapping["$typeLabel/$oldName"] = "$typeLabel/$newName"
-                            if (obfuscateId) idUpdated++
+                            if (obfuscateByPattern) idUpdated++
                         }
                         nameUpdated++
                     }

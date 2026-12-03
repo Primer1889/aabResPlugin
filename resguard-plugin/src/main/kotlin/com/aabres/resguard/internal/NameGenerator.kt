@@ -75,5 +75,58 @@ internal class NameGenerator(
             "for", "fun", "var", "val", "try",
             "new", "int"
         )
+
+        /** 随机短名，并避开 [existing] 里已经占用的目录名、文件名。 */
+        fun randomAvoiding(existing: Collection<String>): NameGenerator {
+            val reserved = HashSet(BLACKLIST)
+            reserved.addAll(existing.filter { it.isNotEmpty() })
+            return NameGenerator(reserved = reserved, random = Random())
+        }
     }
+}
+
+/**
+ * 同一资源类型内分配不重复的条目名。
+ * [preferred] 可用就用（文件名对齐）；已被本类型占用则继续向 [nameGen] 要新名字。
+ */
+internal object UniqueEntryNames {
+
+    fun allocate(
+        preferred: String?,
+        oldName: String,
+        occupied: MutableSet<String>,
+        nameGen: NameGenerator
+    ): String = allocateShared(setOf("res"), oldName, mutableMapOf("res" to occupied), preferred, nameGen)
+
+    fun allocateShared(
+        types: Set<String>,
+        oldName: String,
+        usedByType: MutableMap<String, MutableSet<String>>,
+        preferred: String?,
+        nameGen: NameGenerator
+    ): String {
+        if (types.isEmpty()) return oldName
+        for (type in types) {
+            usedByType.getOrPut(type) { HashSet() }.remove(oldName)
+        }
+        val chosen = if (!preferred.isNullOrEmpty() && isFree(preferred, types, usedByType)) {
+            preferred
+        } else {
+            var name: String
+            do {
+                name = nameGen.next()
+            } while (!isFree(name, types, usedByType))
+            name
+        }
+        for (type in types) {
+            usedByType.getOrPut(type) { HashSet() }.add(chosen)
+        }
+        return chosen
+    }
+
+    private fun isFree(
+        name: String,
+        types: Set<String>,
+        usedByType: Map<String, Set<String>>
+    ): Boolean = types.all { name !in usedByType[it].orEmpty() }
 }
