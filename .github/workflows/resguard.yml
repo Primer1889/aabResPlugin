@@ -1,5 +1,5 @@
 name: Android CI
-run-name: 支持资源 Id 混淆，优化映射生成 🚀
+run-name: 发布 ResGuard 插件 🚀
 
 on:
   push:

@@ -1,5 +1,5 @@
 name: Log Filter CI
-run-name: 发布 logfilter 到 Maven Central 🚀
+run-name: 发布 LogFilter 插件 🚀
 
 on:
   push:

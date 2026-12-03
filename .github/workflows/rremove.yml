@@ -1,5 +1,5 @@
 name: rremove CI
-run-name: 发布 rremove 到 Maven Central 🚀
+run-name: 发布 RRemove 插件 🚀
 
 on:
   push:
