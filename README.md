@@ -155,6 +155,10 @@ string/vigame*
 
 同仓库的日志过滤插件，发布到同一个 Maven Central 命名空间。插件 ID 是 `io.github.primer1889.logfilter`，坐标和使用说明见 [logfilter/README.md](logfilter/README.md)。
 
+## rremove
+
+同仓库的 R 字段删除插件。打包时扫描 APK / AAB 里的全部 R 类，字段名命中规则且没有被引用时，从 dex 里删掉该字段，并把删除报告写到 `build/outputs/apk/archives`。插件 ID 是 `io.github.primer1889.rremove`，坐标和使用说明见 [rremove/README.md](rremove/README.md)。
+
 ## License
 
 MIT
