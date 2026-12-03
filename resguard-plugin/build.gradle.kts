@@ -11,7 +11,7 @@ plugins {
 // JitPack 通过 -Pgroup / -Pversion 传入坐标。单模块构建对外会改写成
 // com.github.Primer1889:aabResPlugin:<tag>。默认版本只给本地发布用。
 val jitpackGroup = "com.github.Primer1889.aabResPlugin"
-val publishedVersion = "1.0.11"
+val publishedVersion = "1.0.12"
 
 val requestedGroup = providers.gradleProperty("group").orNull
 group = if (requestedGroup.isNullOrBlank() || requestedGroup == "unspecified") {
