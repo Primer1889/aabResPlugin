@@ -10,14 +10,14 @@ AGP 8+ 的 R 类瘦身插件，对应 ByteX [shrink-r-plugin](https://github.com
 R 类自己的 `<clinit>` 给字段赋值不算外部引用。只要还有 `GETSTATIC` 或其它字段指令，字段就保留。资源表不改。
 
 插件 ID：`io.github.primer1889.rremove`  
-JitPack 坐标：`com.github.Primer1889.aabResPlugin:rremove:rremove-1.0.4`  
+JitPack 坐标：`com.github.Primer1889:aabResPlugin:rremove-1.0.4`  
 入口：`com.aabres.rremove.RRemovePlugin`
 
 `assemble` 和 `bundle` 都会走这次 class 变换，不用再改打好的 APK。
 
 ## 接入
 
-插件发布在 [JitPack](https://jitpack.io)。坐标是 `com.github.Primer1889.aabResPlugin:rremove`，版本是 git tag `rremove-1.0.4`。插件 ID 仍是 `io.github.primer1889.rremove`，要在 `settings.gradle.kts` 里把这个 ID 映射到 JitPack 模块。
+插件发布在 [JitPack](https://jitpack.io)。这个仓库在 JitPack 上是单模块构建，对外坐标是 `com.github.Primer1889:aabResPlugin`，版本是 git tag `rremove-1.0.4`。插件 ID 仍是 `io.github.primer1889.rremove`，要在 `settings.gradle.kts` 里把这个 ID 映射到该坐标。
 
 ```kotlin
 pluginManagement {
@@ -27,13 +27,13 @@ pluginManagement {
         gradlePluginPortal()
         maven {
             url = uri("https://jitpack.io")
-            content { includeGroup("com.github.Primer1889.aabResPlugin") }
+            content { includeGroup("com.github.Primer1889") }
         }
     }
     resolutionStrategy {
         eachPlugin {
             if (requested.id.id == "io.github.primer1889.rremove") {
-                useModule("com.github.Primer1889.aabResPlugin:rremove:${requested.version}")
+                useModule("com.github.Primer1889:aabResPlugin:${requested.version}")
             }
         }
     }
