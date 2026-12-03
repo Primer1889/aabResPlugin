@@ -51,11 +51,13 @@ jobs:
         root = Path(".")
         build_path = root / "rremove/build.gradle.kts"
         build = build_path.read_text(encoding="utf-8")
-        match = re.search(r'version = "(\d+)\.(\d+)\.(\d+)"', build)
+        match = re.search(r'version = "([^"]+)"', build)
         if not match:
             raise SystemExit("Cannot find version in rremove/build.gradle.kts")
-        old = f"{match.group(1)}.{match.group(2)}.{match.group(3)}"
-        new = f"{match.group(1)}.{match.group(2)}.{int(match.group(3)) + 1}"
+        old = match.group(1)
+        parts = old.split(".")
+        parts[-1] = str(int(parts[-1]) + 1)
+        new = ".".join(parts)
         build_path.write_text(build.replace(f'version = "{old}"', f'version = "{new}"', 1), encoding="utf-8")
         readme_path = root / "rremove/README.md"
         readme_path.write_text(readme_path.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")

@@ -3,77 +3,76 @@ package com.aabres.rremove.internal
 internal data class RemovedField(
     val javaName: String,
     val value: Int?,
-    val dexEntry: String
+    val owner: String,
+    val inlined: Boolean
 )
 
 internal data class KeptField(
     val javaName: String,
     val value: Int?,
-    val dexEntry: String,
+    val owner: String,
     val referencedBy: List<String>
 )
 
 internal object RemovalReport {
 
     fun format(
-        kind: String,
-        fileName: String,
+        variant: String,
         patterns: List<String>,
-        dexEntries: List<String>,
         rClassCount: Int,
         removed: List<RemovedField>,
         kept: List<KeptField>
     ): String {
-        val text = StringBuilder()
-        text.appendLine("# rremove 删除报告")
-        text.appendLine("kind: $kind")
-        text.appendLine("file: $fileName")
-        text.appendLine("rules: ${patterns.joinToString()}")
-        text.appendLine("dex: ${if (dexEntries.isEmpty()) "(none)" else dexEntries.joinToString()}")
-        text.appendLine("R classes: $rClassCount")
-        text.appendLine("removed: ${removed.size}")
-        text.appendLine("kept: ${kept.size}")
-        text.appendLine()
-        text.appendLine("## 已删除")
-        if (removed.isEmpty()) {
-            text.appendLine("(none)")
-        } else {
-            for (field in removed) {
-                text.appendLine(fieldLine(field.javaName, field.value, field.dexEntry))
+        return buildString {
+            appendLine("# rremove 删除报告")
+            appendLine("variant: $variant")
+            appendLine("stage: classes")
+            appendLine("rules: ${patterns.joinToString()}")
+            appendLine("R classes: $rClassCount")
+            appendLine("removed: ${removed.size}")
+            appendLine("kept: ${kept.size}")
+            appendLine()
+            appendLine("## 已删除")
+            if (removed.isEmpty()) {
+                appendLine("(none)")
+            } else {
+                for (field in removed) {
+                    val how = if (field.inlined) "inlined" else "unreferenced"
+                    appendLine("${fieldLine(field.javaName, field.value, field.owner)} $how")
+                }
             }
-        }
-        text.appendLine()
-        text.appendLine("## 命中规则但仍被引用，未删除")
-        if (kept.isEmpty()) {
-            text.appendLine("(none)")
-        } else {
-            for (field in kept) {
-                text.appendLine(fieldLine(field.javaName, field.value, field.dexEntry))
-                for (caller in field.referencedBy) {
-                    text.appendLine("  $caller")
+            appendLine()
+            appendLine("## 命中规则但仍被使用，未删除")
+            if (kept.isEmpty()) {
+                appendLine("(none)")
+            } else {
+                for (field in kept) {
+                    appendLine(fieldLine(field.javaName, field.value, field.owner))
+                    for (caller in field.referencedBy) {
+                        appendLine("  $caller")
+                    }
                 }
             }
         }
-        return text.toString()
     }
 
-    fun disabled(kind: String, fileName: String): String {
+    fun disabled(variant: String): String {
         return buildString {
             appendLine("# rremove 删除报告")
-            appendLine("kind: $kind")
-            appendLine("file: $fileName")
+            appendLine("variant: $variant")
+            appendLine("stage: classes")
             appendLine("enable: false")
             appendLine("removed: 0")
             appendLine()
-            appendLine("插件已关闭，未修改包体。")
+            appendLine("插件已关闭，未改写 class。")
         }
     }
 
-    fun noRules(kind: String, fileName: String): String {
+    fun noRules(variant: String): String {
         return buildString {
             appendLine("# rremove 删除报告")
-            appendLine("kind: $kind")
-            appendLine("file: $fileName")
+            appendLine("variant: $variant")
+            appendLine("stage: classes")
             appendLine("rules: (empty)")
             appendLine("removed: 0")
             appendLine()
@@ -81,8 +80,8 @@ internal object RemovalReport {
         }
     }
 
-    private fun fieldLine(javaName: String, value: Int?, dexEntry: String): String {
+    private fun fieldLine(javaName: String, value: Int?, owner: String): String {
         val valueText = if (value == null) "" else " = 0x${value.toUInt().toString(16).padStart(8, '0')}"
-        return "$javaName$valueText ($dexEntry)"
+        return "$javaName$valueText ($owner)"
     }
 }

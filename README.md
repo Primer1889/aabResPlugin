@@ -157,7 +157,7 @@ string/vigame*
 
 ## rremove
 
-同仓库的 R 字段删除插件。打包时扫描 APK / AAB 里的全部 R 类，字段名命中规则且没有被引用时，从 dex 里删掉该字段，并把删除报告写到 `build/outputs/apk/archives`。插件 ID 是 `io.github.primer1889.rremove`，坐标和使用说明见 [rremove/README.md](rremove/README.md)。
+同仓库的 R 类瘦身插件。在 dex 之前改写 class，删除配置名单里没有引用或已经内联掉的 R 字段，并把报告写到 `build/outputs/apk/archives`。插件 ID 是 `io.github.primer1889.rremove`，说明见 [rremove/README.md](rremove/README.md)。
 
 ## License
 

@@ -14,6 +14,13 @@ internal object RClassNames {
 
     fun isRClass(typeDescriptor: String): Boolean = R_CLASS.matches(typeDescriptor)
 
+    fun isRInternal(internalName: String): Boolean {
+        val simple = internalName.substringAfterLast('/')
+        return simple == "R" || simple.startsWith("R$")
+    }
+
+    fun descriptor(internalName: String): String = "L$internalName;"
+
     fun javaField(typeDescriptor: String, fieldName: String): String {
         return javaType(typeDescriptor) + "." + fieldName
     }

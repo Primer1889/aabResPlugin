@@ -27,8 +27,8 @@ dependencies {
     compileOnly("com.android.tools.build:gradle:8.7.2")
     compileOnly("com.android.tools.build:gradle-api:8.7.2")
 
-    implementation("com.android.tools.build:apksig:8.7.2")
-    implementation("org.smali:dexlib2:2.5.2")
+    implementation("org.ow2.asm:asm:9.7.1")
+    implementation("org.ow2.asm:asm-tree:9.7.1")
     implementation(kotlin("stdlib"))
 
     testImplementation("junit:junit:4.13.2")
@@ -41,14 +41,14 @@ gradlePlugin {
             id = "io.github.primer1889.rremove"
             implementationClass = "com.aabres.rremove.RRemovePlugin"
             displayName = "rremove"
-            description = "删除 APK/AAB 中命中规则且未被引用的 R 字段。"
+            description = "AGP 8+ 的 R 类瘦身插件。dex 之前删除配置名单里未再使用的 R 字段。"
         }
     }
 }
 
 // ---- Maven Central：通过 Central Portal API 上传（com.vanniktech.maven.publish）----
 val pomName = "rremove"
-val pomDescription = "Android Gradle 插件。打包时删除命中规则且未被引用的 R 字段，并输出删除报告。"
+val pomDescription = "AGP 8+ 的 R 类瘦身插件。在 dex 之前删除配置名单里未再使用的 R 字段，并输出删除报告。"
 val pomUrl = "https://github.com/Primer1889/aabResPlugin"
 val pomScmUrl = "https://github.com/Primer1889/aabResPlugin"
 
