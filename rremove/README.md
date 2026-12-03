@@ -10,7 +10,7 @@ AGP 8+ 的 R 类瘦身插件，对应 ByteX [shrink-r-plugin](https://github.com
 R 类自己的 `<clinit>` 给字段赋值不算外部引用。只要还有 `GETSTATIC` 或其它字段指令，字段就保留。资源表不改。
 
 插件 ID：`io.github.primer1889.rremove`  
-Maven 坐标：`io.github.primer1889:rremove:1.0.0.1`  
+Maven 坐标：`io.github.primer1889:rremove:1.0.1.1`  
 入口：`com.aabres.rremove.RRemovePlugin`
 
 `assemble` 和 `bundle` 都会走这次 class 变换，不用再改打好的 APK。
@@ -22,7 +22,7 @@ Maven 坐标：`io.github.primer1889:rremove:1.0.0.1`
 ```kotlin
 plugins {
     id("com.android.application")
-    id("io.github.primer1889.rremove") version "1.0.0.1"
+    id("io.github.primer1889.rremove") version "1.0.1.1"
 }
 
 rremove {
