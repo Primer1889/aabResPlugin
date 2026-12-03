@@ -5,7 +5,7 @@ Gradle Settings 插件。构建时按前缀丢掉日志行，命令行和 Androi
 不调用 AGP API。Gradle 7.5+（对应 AGP 7.4+）和 Gradle 8（AGP 8）用同一套日志挂钩，已在 AGP 7.x、8.x 上验证。
 
 插件 ID：`io.github.primer1889.logfilter`  
-Maven 坐标：`io.github.primer1889:logfilter:1.0.3`  
+Maven 坐标：`io.github.primer1889:logfilter:1.0.4`  
 入口：`com.vimedia.plugin.log.LogWhitelistPlugin`
 
 ## 接入
@@ -24,7 +24,7 @@ pluginManagement {
 }
 
 plugins {
-    id("io.github.primer1889.logfilter") version "1.0.3"
+    id("io.github.primer1889.logfilter") version "1.0.4"
 }
 ```
 
