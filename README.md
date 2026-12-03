@@ -1,6 +1,6 @@
 # aabResPlugin
 
-这个仓库放了三个 Gradle 插件和一个用来本地联调的 Android 示例应用。`resguard-plugin` 发布到 Maven Central 的 `io.github.primer1889`。`logfilter` 和 `rremove` 发布到 JitPack，用法见各自的 README。
+这个仓库放了三个 Gradle 插件和一个用来本地联调的 Android 示例应用。三个插件都发布到 JitPack，用法见各自的 README。
 
 ## 工程结构
 
@@ -15,7 +15,7 @@ aabResPlugin/
 └── gradle.properties    示例应用的 Android / Gradle 开关
 ```
 
-`settings.gradle.kts` 里三个 `includeBuild` 把插件源码挂进示例工程。本地改插件后，`:app` 里不用写版本号就能用到当前源码。对外使用时，`resguard-plugin` 从 Maven Central 解析，`logfilter` 和 `rremove` 从 JitPack 解析。
+`settings.gradle.kts` 里三个 `includeBuild` 把插件源码挂进示例工程。本地改插件后，`:app` 里不用写版本号就能用到当前源码。对外使用时，三个插件都从 JitPack 解析。
 
 | 目录 | 作用 | 插件 ID | 说明 |
 | --- | --- | --- | --- |
@@ -24,17 +24,17 @@ aabResPlugin/
 | `rremove` | AGP 8+。在 dex 之前删除 `removeList` 里没有外部引用的 R 字段 | `io.github.primer1889.rremove` | [rremove/README.md](rremove/README.md) |
 | `app` | `com.android.application` 示例模块，用来跑上面的插件 | — | `app/build.gradle.kts` |
 
-每个插件目录都是单独的 Gradle 工程，自带 `settings.gradle.kts` 和 `build.gradle.kts`。`resguard-plugin` 用 `com.vanniktech.maven.publish` 发布到 Maven Central。凭证和 GPG 不要写进仓库，见 [resguard-plugin/PUBLISHING.md](resguard-plugin/PUBLISHING.md)。`logfilter` 和 `rremove` 由 JitPack 按 git tag 构建。
+每个插件目录都是单独的 Gradle 工程，自带 `settings.gradle.kts` 和 `build.gradle.kts`。三个插件都由 JitPack 按 git tag 构建。
 
 ## 发布
 
 | 工作流 | 触发分支 | 监听路径 |
 | --- | --- | --- |
-| `.github/workflows/resguard.yml` | `dev/resguard` | `resguard-plugin/**` |
+| `.github/workflows/resguard.yml` | `dev/resguard` | `resguard-plugin/**`、`jitpack.yml`、`.github/workflows/resguard.yml` |
 | `.github/workflows/logfilter.yml` | `dev/loginfilter` | `logfilter/**`、`jitpack.yml`、`.github/workflows/logfilter.yml` |
 | `.github/workflows/rremove.yml` | `dev/rremove` | `rremove/**`、`jitpack.yml`、`.github/workflows/rremove.yml` |
 
-`resguard.yml` 会把补丁版本加一，构建后执行 `publishAndReleaseToMavenCentral`，再把版本号提交回仓库。`logfilter.yml` 和 `rremove.yml` 同样先加补丁版本，然后分别打 tag `logfilter-<version>`、`rremove-<version>`，由 JitPack 构建。
+三个工作流都会把补丁版本加一，然后分别打 tag `resguard-<version>`、`logfilter-<version>`、`rremove-<version>`，由 JitPack 构建。
 
 ## 示例应用
 

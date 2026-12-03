@@ -7,44 +7,45 @@ Android Gradle 资源混淆打包插件，兼容 **AGP 7+ / AGP 8+**，
 
 ## 快速使用
 
-插件已发布至 **Maven Central**，坐标如下：
+插件发布在 [JitPack](https://jitpack.io)。这个仓库按 tag 单独构建一个插件，对外坐标是 `com.github.Primer1889:aabResPlugin`，版本是 git tag `resguard-1.0.11`。插件 ID 仍是 `io.github.primer1889`。
 
-| 说明 | 值                                            |
-|---|----------------------------------------------|
-| Gradle 插件 ID | `io.github.primer1889`                       |
-| 版本 | `1.0.11`（Maven Central 最新发布）                  |
-| Maven 坐标（实现） | `io.github.primer1889:resguard-plugin:1.0.11` |
+| 说明 | 值 |
+|---|---|
+| Gradle 插件 ID | `io.github.primer1889` |
+| JitPack 坐标 | `com.github.Primer1889:aabResPlugin:resguard-1.0.11` |
 
-Maven Central 上的 `1.0.11` 还不包含其后提交的能力：全类型资源名混淆、`resGuardBundleRelease` 兼容任务名、每次打包随机且不与已有资源冲突的路径映射。这些以当前源码为准。
-
-**1. `settings.gradle.kts`：** 必须在 `pluginManagement.repositories` 中包含 **`mavenCentral()`**。本插件**未**发布到 Gradle Plugin Portal，若把 `gradlePluginPortal()` 放在 `mavenCentral()` 之前，可能导致解析失败；建议将 **`mavenCentral()` 放在首位**。
+**1. `settings.gradle.kts`：** 把插件 ID 映射到 JitPack 模块。
 
 ```kotlin
 pluginManagement {
     repositories {
+        google()
         mavenCentral()
         gradlePluginPortal()
-        google {
-            content {
-                includeGroupByRegex("com\\.android.*")
-                includeGroupByRegex("com\\.google.*")
-                includeGroupByRegex("androidx.*")
+        maven {
+            url = uri("https://jitpack.io")
+            content { includeGroup("com.github.Primer1889") }
+        }
+    }
+    resolutionStrategy {
+        eachPlugin {
+            if (requested.id.id == "io.github.primer1889") {
+                useModule("com.github.Primer1889:aabResPlugin:${requested.version}")
             }
         }
     }
 }
 ```
 
-**2. app 模块 `build.gradle.kts`：** 应用插件并**写明版本**。
+**2. app 模块 `build.gradle.kts`：** 应用插件并写明版本。
 
 ```kotlin
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
-    id("io.github.primer1889") version "1.0.11"
+    id("io.github.primer1889") version "resguard-1.0.11"
 }
 
-// 插件配置。idObfuscateList 在 1.0.11 发布包里还不存在，使用当前源码时才会生效。
 resGuard {
     enable = true
     verbose = false
@@ -153,7 +154,19 @@ string/vigame*
 
 按原名调用 `Resources.getIdentifier("vigame_health_title", "string", packageName)` 会失效。命中的文件型资源，条目名跟新文件名走。
 
-发布凭证见 [PUBLISHING.md](PUBLISHING.md)。
+## 发布
+
+JitPack 按 git tag 构建。推送到 `dev/resguard`，且改动落在 `resguard-plugin/**`、`jitpack.yml` 或 `.github/workflows/resguard.yml` 时，工作流会把补丁版本加一，提交后打 tag `resguard-1.0.11` 这种名字，再等 JitPack 构建完成。仓库里还有别的插件，所以 tag 带 `resguard-` 前缀。`logfilter-` 和 `rremove-` 开头的 tag 仍构建各自的插件。
+
+仓库根目录的 `jitpack.yml` 用 JDK 17 和 Gradle 8.11.1，按 tag 前缀进入对应目录执行 `publishToMavenLocal`。JitPack 传入的 `-Pversion` 就是这个 tag。
+
+本地检查安装到本机 Maven 仓库的产物：
+
+```bash
+gradle publishToMavenLocal
+```
+
+不传 `-Pversion` 时，版本是 `build.gradle.kts` 里的 `publishedVersion`。
 
 ## License
 
