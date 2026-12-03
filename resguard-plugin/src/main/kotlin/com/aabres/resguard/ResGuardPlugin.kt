@@ -104,6 +104,16 @@ class ResGuardPlugin : Plugin<Project> {
                     ResGuardBundleTask::outputBundle
                 )
                 .toTransform(SingleArtifact.BUNDLE)
+
+            // 旧版本任务名是 resGuardBundleRelease，变体名在末尾。只做别名，避免再次接入 BUNDLE 变换。
+            val legacyBundleTaskName = "resGuardBundle$capitalized"
+            if (legacyBundleTaskName != bundleTask.name) {
+                project.tasks.register(legacyBundleTaskName) { task ->
+                    task.group = TASK_GROUP
+                    task.description = "兼容旧任务名，等价于 ${bundleTask.name}"
+                    task.dependsOn(bundleTask)
+                }
+            }
         }
     }
 
