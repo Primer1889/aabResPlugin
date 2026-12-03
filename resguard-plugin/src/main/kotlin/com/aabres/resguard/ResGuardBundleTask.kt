@@ -22,6 +22,11 @@ import org.gradle.api.tasks.TaskAction
  */
 abstract class ResGuardBundleTask : DefaultTask() {
 
+    init {
+        // 映射故意不可复现。若仍做 up-to-date / build cache，输入没变时会直接交回上次的 AAB 和映射。
+        doNotTrackState("资源路径映射每次执行重新随机")
+    }
+
     @get:InputFile
     @get:PathSensitive(PathSensitivity.NAME_ONLY)
     abstract val inputBundle: RegularFileProperty

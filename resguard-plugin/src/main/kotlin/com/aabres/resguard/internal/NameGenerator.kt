@@ -1,21 +1,56 @@
 package com.aabres.resguard.internal
 
+import java.util.Random
+
 /**
- * 短名称生成器：按 a、b、c…z、aa、ab…规则产生，用于资源文件混淆。
+ * 短名称生成器。
  *
- * 同一 [NameGenerator] 实例保证生成的名字互不重复。
+ * - 不传 [random] 时按 a、b、c…z、aa、ab…顺序产生，测试和资源表内联名使用。
+ * - 传入 [random] 时每次从 2～4 位名字里抽取，同一实例内不重复。资源路径用这个模式，
+ *   这样同一次打包内部一致，不同一次打包映射不同。
  */
 internal class NameGenerator(
     /** 保留字/非法名，命中的将自动跳过。 */
-    private val reserved: Set<String> = BLACKLIST
+    private val reserved: Set<String> = BLACKLIST,
+    private val random: Random? = null
 ) {
     private var index = 0L
+    private val emitted = HashSet<String>()
 
     fun next(): String {
-        while (true) {
-            val name = toName(index++)
-            if (name !in reserved) return name
+        val source = random
+        if (source == null) {
+            while (true) {
+                val name = toName(index++)
+                if (name !in reserved) return name
+            }
         }
+        while (true) {
+            val name = toName(randomIndex(source))
+            if (name !in reserved && emitted.add(name)) return name
+        }
+    }
+
+    /** 2 位约 15%，3 位约 55%，4 位约 30%。下标区间对应 [toName] 的位数。 */
+    private fun randomIndex(random: Random): Long {
+        val roll = random.nextInt(100)
+        val start: Long
+        val count: Long
+        when {
+            roll < 15 -> {
+                start = 26L
+                count = 676L
+            }
+            roll < 70 -> {
+                start = 702L
+                count = 17_576L
+            }
+            else -> {
+                start = 18_278L
+                count = 456_976L
+            }
+        }
+        return start + (random.nextLong().and(Long.MAX_VALUE) % count)
     }
 
     private fun toName(idx: Long): String {

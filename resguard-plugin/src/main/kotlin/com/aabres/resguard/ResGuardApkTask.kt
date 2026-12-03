@@ -9,7 +9,6 @@ import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.provider.SetProperty
-import org.gradle.api.tasks.CacheableTask
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.InputFiles
@@ -31,8 +30,12 @@ import java.io.File
  *
  * SingleArtifact.APK 是 AGP 打包流水线的**终点**，交给我们时已经签过名，重写 ZIP 条目后必须重签。
  */
-@CacheableTask
 abstract class ResGuardApkTask : DefaultTask() {
+
+    init {
+        // 映射故意不可复现。CacheableTask 会在输入相同时还原上一次的 APK 和映射。
+        doNotTrackState("资源路径映射每次执行重新随机")
+    }
 
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.RELATIVE)

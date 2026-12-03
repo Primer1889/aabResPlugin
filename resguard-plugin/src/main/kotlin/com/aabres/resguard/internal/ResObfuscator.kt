@@ -2,6 +2,7 @@ package com.aabres.resguard.internal
 
 import org.gradle.api.logging.Logger
 import java.io.BufferedOutputStream
+import java.util.Random
 import java.io.File
 import java.io.FileOutputStream
 import java.util.zip.CRC32
@@ -109,7 +110,8 @@ internal object ResObfuscator {
             "[ResGuard] 扫描完成：共 ${originalEntries.size} 个条目，其中 $resScopeCount 个落在 $resPrefix 范围内"
         )
 
-        val generator = NameGenerator()
+        // 路径和文件名每次打包重新随机。资源表里的文件型 entry 名跟这里的文件名走，所以会一起变。
+        val generator = NameGenerator(random = Random())
         val dirNameCache = HashMap<String, String>()
         val mappingRegistry = ResourceMappingRegistry()
         val usedNewNames = HashSet<String>()
