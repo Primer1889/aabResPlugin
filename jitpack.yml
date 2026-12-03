@@ -2,4 +2,4 @@
 jdk:
   - openjdk17
 install:
-  - curl -fsSL -o /tmp/gradle-8.11.1-bin.zip https://services.gradle.org/distributions/gradle-8.11.1-bin.zip && (cd /tmp && jar xf gradle-8.11.1-bin.zip) && /tmp/gradle-8.11.1/bin/gradle --no-daemon -p rremove build publishToMavenLocal -Pgroup=com.github.Primer1889.aabResPlugin -Pversion="$VERSION"
+  - curl -fsSL -o /tmp/gradle-8.11.1-bin.zip https://services.gradle.org/distributions/gradle-8.11.1-bin.zip && (cd /tmp && jar xf gradle-8.11.1-bin.zip) && chmod +x /tmp/gradle-8.11.1/bin/gradle && bash /tmp/gradle-8.11.1/bin/gradle --no-daemon -p rremove build publishToMavenLocal -Pgroup=com.github.Primer1889.aabResPlugin -Pversion="$VERSION"
