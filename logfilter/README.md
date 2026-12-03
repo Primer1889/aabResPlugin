@@ -1,0 +1,84 @@
+# logfilter
+
+Gradle Settings 插件。构建时按前缀丢掉日志行，命令行和 Android Studio 的构建窗口都会生效。
+
+不调用 AGP API。Gradle 7.5+（对应 AGP 7.4+）和 Gradle 8（AGP 8）用同一套日志挂钩，已在 AGP 7.x、8.x 上验证。
+
+插件 ID：`com.vimedia.plugin.logfilter`  
+入口：`com.vimedia.plugin.log.LogWhitelistPlugin`
+
+## 接入
+
+在使用方工程的 `settings.gradle.kts` 里应用。入口实现的是 `Plugin<Settings>`，配置阶段的日志也能滤到：
+
+```kotlin
+plugins {
+    id("com.vimedia.plugin.logfilter") version "1.0.1"
+}
+```
+
+`gradle.properties`：
+
+```properties
+enableLogWhitelist=true
+```
+
+属性不是 `true` 时插件直接返回，不改 Gradle 日志链。
+
+过滤前缀写在工程根目录的 `app/pluginConfig/common/log-whitelist.txt`。文件不存在会让本次配置失败。空行和 `#` 开头的行跳过，其余每一行是一个前缀：日志去掉换行并 `trim` 之后，只要 `startsWith` 命中其中任一行，这一行就不输出。
+
+```text
+# 丢掉 Transform 和资源处理的进度行
+Transforming
+> Task :app:processDebugResources
+```
+
+名字里的 whitelist 是历史叫法。文件里列的是要丢掉的前缀，不是要保留的前缀。
+
+## 实现
+
+Gradle 没有公开的「拦截全部控制台输出」API。插件在 `Settings.apply` 里从 `Gradle.getServices()` 取出内部服务 `org.gradle.internal.logging.sink.OutputEventListenerManager`，用动态代理换掉它的两个 `OutputEventListener`。
+
+```text
+Settings.apply
+  读 enableLogWhitelist、读前缀文件
+  OutputEventListenerManager
+    renderer  ← 代理（命令行控制台）
+    other     ← 代理（Android Studio / Tooling API）
+         │
+         ▼
+  LogWhitelistHandler.onOutput
+    按事件类型决定丢掉或转给原来的 listener
+```
+
+两条路径必须都包：
+
+- `renderer` 是命令行走的监听器，字段是 `final`。反射拿不到写入权限，用 `sun.misc.Unsafe.putObject` 按字段偏移写进去，写完再读一次，对不上就失败。
+- `other` 是 IDE / Tooling API 走的监听器，不经过 `renderer`。漏掉这一层时，Android Studio 的构建日志看起来像没有过滤。这里用 manager 自己的 `setListener` 替换；`other` 为空则跳过，替换失败也吞掉，避免 IDE 路径的内部差异把命令行过滤一起带崩。
+
+代理的 `InvocationHandler` 带标记 `log-whitelist-plugin` 和版本号。同版本再次进入（重复 apply、配置阶段重入）只更新前缀、清计数、清空行缓冲，不再套一层代理。遇到旧版本或另一套 `console-log-whitelist` 包装时，先取出它保存的原始 listener，再在原始对象外包新代理。
+
+IDE 那一层只过滤、不计数，避免同一条日志在命令行和 IDE 各算一次。
+
+### 事件怎么滤
+
+`onOutput` 按事件类名分支。任何分支抛异常都原样转发，过滤逻辑出错不能把构建日志吃掉。
+
+| 事件 | 处理 |
+| --- | --- |
+| `LogEvent` | 拼上 `message` 和异常栈。看第一条非空行，命中则整条事件丢掉，多行栈按行计数。 |
+| `ProgressStartEvent` | 看 `loggingHeader`（没有则用 `description`）和 `status`。命中则丢掉，并且不记录 `progressOperationId`。 |
+| `ProgressEvent` / `ProgressCompleteEvent` | start 被丢弃的 id，后续事件一律丢。`status` 再命中也丢。`Complete` 时把 id 从放行集合里移除。 |
+| `StyledTextOutputEvent` | 控制台富文本按 span 碎片到达，一行视觉文本可能拆成多个事件。按线程拼进缓冲区，遇到换行再按行判断；和被丢行有重叠的事件整段丢掉，末尾还没换行的内容留在缓冲里。 |
+| `EndOutputEvent` | 先把各线程缓冲的尾巴刷掉，再原样转发。 |
+| 其他 | 原样转发。 |
+
+前缀判断：去掉 `\r`、`\n` 后 `trim`。空行，以及以 `[log-whitelist]` 开头的总结行，永不丢弃。
+
+`StyledTextOutputEvent` 的缓冲是 `ThreadLocal`。每个缓冲同时放进一个并发集合，结束时可以扫到所有线程里还没换行的尾巴。前缀列表用 `AtomicReference` 整体替换，过滤计数用 `AtomicInteger`。
+
+### 结束时的总结
+
+`buildFinished` 回调里控制台经常已经不再接收输出，所以这里只把报告标记置上，不直接打印。等下一条真正送出去的日志——通常是 `BUILD SUCCESSFUL` / `BUILD FAILED`，或 `CONFIGURE SUCCESSFUL` / `CONFIGURE FAILED`——再写总结：当前前缀列表、过滤条数、能读到时附上 `com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION`。版本不是 7.x / 8.x 时追加一句「当前只验证过 AGP 7.x 和 8.x」。
+
+总结是一条合成的 `LogEvent`，级别 `QUIET`，类别名 `log-whitelist`。命令行路径把它交给 manager 的 broadcaster，这样它走原始输出，不会被自己刚换上的代理再滤一遍；broadcaster 为空时退回转给原始 listener。发送期间用 `ThreadLocal` 标记「正在自发日志」，这段时间内的 `onOutput` 直接转发。
