@@ -4,6 +4,7 @@ plugins {
 //    id("io.github.primer1889.resguard") version "resguard-1.0.13"
     // 与 settings.gradle.kts 中 includeBuild("resguard-plugin") 联调；发布版请改回 version "resguard-x.y.z"
     id("io.github.primer1889.resguard")
+    id("io.github.primer1889.dependencies")
 }
 
 android {
@@ -81,6 +82,11 @@ resGuard {
         // APK 与 AAB 共用：只写 res/ 规则即可（AAB 内 base/res/... 会自动按同一规则匹配）
         "res/layout/abc_*",
     )
+}
+
+// 依赖拦截。group:name 拦截全部版本，group:name:version 只拦截这一个版本。
+dependencyBan {
+    add("androidx.emoji2:emoji2")
 }
 
 apply(from = "tools/aab-install.gradle.kts")
