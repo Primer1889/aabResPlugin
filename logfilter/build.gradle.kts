@@ -11,7 +11,7 @@ plugins {
 // 同时发布 logfilter 和 logfilter-marker，JitPack 才按多模块保留 artifactId。
 // 对外坐标：com.github.Primer1889.aabResPlugin:logfilter:<tag>。版本用 -Pversion，也就是 git tag。
 val publishedGroup = "com.github.Primer1889.aabResPlugin"
-val publishedVersion = "1.0.7"
+val publishedVersion = "1.0.8"
 
 group = publishedGroup
 
