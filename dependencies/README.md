@@ -5,14 +5,14 @@
 比较的是 **Gradle 解析之后真正选中的版本**。被冲突策略丢掉的旧版本不在树里，不会被移除。要去掉整个库，写 `group:name`。版本规则命中当前选中的版本时，这个库会整份从打包依赖里去掉，不会换成另一个版本。
 
 插件 ID：`io.github.primer1889.dependencies`  
-JitPack 坐标：`com.github.Primer1889.aabResPlugin:dependencies:dependencies-1.0.0`  
+JitPack 坐标：`com.github.Primer1889.aabResPlugin:dependencies:dependencies-1.0.1`  
 入口：`com.aabres.dependencies.DependenciesPlugin`
 
 Gradle 自己的 `dependencies {}` 用来声明依赖，所以拦截列表的配置块叫 `dependencyBan`。
 
 ## 接入
 
-插件发布在 [JitPack](https://jitpack.io)。这个仓库按 tag 单独构建一个插件，对外坐标是 `com.github.Primer1889.aabResPlugin:dependencies`，版本是 git tag `dependencies-1.0.0`。插件 ID 是 `io.github.primer1889.dependencies`，要在 `settings.gradle.kts` 里把这个 ID 映射到该坐标。
+插件发布在 [JitPack](https://jitpack.io)。这个仓库按 tag 单独构建一个插件，对外坐标是 `com.github.Primer1889.aabResPlugin:dependencies`，版本是 git tag `dependencies-1.0.1`。插件 ID 是 `io.github.primer1889.dependencies`，要在 `settings.gradle.kts` 里把这个 ID 映射到该坐标。
 
 ```kotlin
 pluginManagement {
@@ -38,7 +38,7 @@ pluginManagement {
 ```kotlin
 plugins {
     id("com.android.application")
-    id("io.github.primer1889.dependencies") version "dependencies-1.0.0"
+    id("io.github.primer1889.dependencies") version "dependencies-1.0.1"
 }
 
 dependencyBan {
@@ -122,7 +122,7 @@ com.android.plugin:res:1.0.0
 
 ## 发布
 
-JitPack 按 git tag 构建，不上传 Maven Central，也不需要 GPG。推送到 `dev/dependencies`，且改动落在 `dependencies/**`、`jitpack.yml` 或 `.github/workflows/dependencies.yml` 时，工作流会把补丁版本加一，提交后打 tag `dependencies-1.0.0` 这种名字，再等 JitPack 构建完成。仓库里还有别的插件，所以 tag 带 `dependencies-` 前缀。发布坐标是 `com.github.Primer1889.aabResPlugin:dependencies:<tag>`。
+JitPack 按 git tag 构建，不上传 Maven Central，也不需要 GPG。推送到 `dev/dependencies`，且改动落在 `dependencies/**`、`jitpack.yml` 或 `.github/workflows/dependencies.yml` 时，工作流会把补丁版本加一，提交后打 tag `dependencies-1.0.1` 这种名字，再等 JitPack 构建完成。仓库里还有别的插件，所以 tag 带 `dependencies-` 前缀。发布坐标是 `com.github.Primer1889.aabResPlugin:dependencies:<tag>`。
 
 仓库根目录的 `jitpack.yml` 用 JDK 17 和 Gradle 8.11.1，在 `dependencies` 目录执行 `publishToMavenLocal`。JitPack 传入的 `-Pversion` 就是这个 tag。
 
