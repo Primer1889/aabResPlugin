@@ -69,8 +69,6 @@ abstract class RRemoveClassesTask : DefaultTask() {
         val file = reportFile.get().asFile
         file.parentFile?.mkdirs()
         file.writeText(report, Charsets.UTF_8)
-        logger.lifecycle("[rremove] 删除报告: ${file.absolutePath}")
-        report.lineSequence().forEach { line -> logger.lifecycle(line) }
     }
 
     private fun classes(): Sequence<ClassFile> = sequence {

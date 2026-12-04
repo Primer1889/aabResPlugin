@@ -140,7 +140,7 @@ ByteX shrink-r 挂的是旧 `Transform` API。AGP 8 已去掉这个 API，插件
 
 ## 报告
 
-每个变体一份，构建日志里也会打印同一份内容。
+每个变体一份，只写入下面这个文件，不打印到构建日志。
 
 ```text
 app/build/outputs/apk/archives/rremove-release.txt
