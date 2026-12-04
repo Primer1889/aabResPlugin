@@ -340,6 +340,14 @@ final class LogWhitelistHandler implements InvocationHandler {
      * 例如 {@code \033[32;2m}，控制台显示时看不出来。先剥掉再按前缀判断。
      * 正文里如果还有换行，Gradle 会拆成多行；颜色码还没结束时，后面的行一起丢掉。
      */
+    boolean keepStdoutLine(String raw, boolean[] dropTail) {
+        boolean keep = keepLine(raw, prefixesRef.get(), dropTail);
+        if (!keep) {
+            count(1);
+        }
+        return keep;
+    }
+
     static boolean keepLine(String raw, List<String> prefixes, boolean[] dropTail) {
         if (dropTail[0] && !startsNewColor(raw)) {
             if (hasColorReset(raw)) {

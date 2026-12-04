@@ -45,7 +45,7 @@ enableLogWhitelist=true
 
 属性不是 `true` 时插件直接返回，不改 Gradle 日志链。
 
-过滤前缀写在工程根目录的 `app/pluginConfig/common/log-whitelist.txt`。文件不存在会让本次配置失败。空行和 `#` 开头的行跳过，其余每一行是一个前缀：日志去掉 ANSI 颜色码和换行并 `trim` 之后，只要 `startsWith` 命中其中任一行，这一行就不输出。`System.out.println` 和 `logger` 走同一条输出事件。带颜色的 `println` 会在正文前带上 `\033[32;2m` 这种码，匹配时按去掉颜色码后的正文判断。正文里再换行时，Gradle 会拆成多行，颜色码还没出现 `\033[0m` 之前的后续行一起丢掉。
+过滤前缀写在工程根目录的 `app/pluginConfig/common/log-whitelist.txt`。文件不存在会让本次配置失败。空行和 `#` 开头的行跳过，其余每一行是一个前缀：日志去掉 ANSI 颜色码和换行并 `trim` 之后，只要 `startsWith` 命中其中任一行，这一行就不输出。`System.out.println` 在变成日志事件之前就按行丢掉。Gradle 会把同一条事件同时交给命令行和 Android Studio，只拦其中一条时，IDE 里仍看得到。带颜色的 `println` 会在正文前带上 `\033[33;2m` 这种码，匹配时按去掉颜色码后的正文判断。正文里再换行时，颜色码还没出现 `\033[0m` 之前的后续行一起丢掉。
 
 ```text
 # 丢掉 Transform 和资源处理的进度行

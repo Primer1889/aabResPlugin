@@ -1,5 +1,6 @@
 package com.vimedia.plugin.log;
 
+import org.gradle.api.logging.StandardOutputListener;
 import org.junit.Assert;
 import org.junit.Test;
 
@@ -40,6 +41,24 @@ public class LogWhitelistHandlerTest {
         Assert.assertFalse(LogWhitelistHandler.keepLine("\u001B[32;2m开始删除目录\u001B[0m\n", prefixes, tail));
         Assert.assertFalse(tail[0]);
         Assert.assertTrue(LogWhitelistHandler.keepLine("keep me\n", prefixes, tail));
+    }
+
+    @Test
+    public void stdoutTapDropsColoredLayoutMapLines() {
+        LogWhitelistHandler handler = new LogWhitelistHandler(null, null, null, true);
+        handler.updatePrefixes(Arrays.asList("mLayoutMap 映射", "mLayoutMap 已存在映射"));
+        final StringBuilder kept = new StringBuilder();
+        StdoutTap tap = new StdoutTap(new StandardOutputListener() {
+            @Override
+            public void onOutput(CharSequence output) {
+                kept.append(output);
+            }
+        }, handler);
+        tap.onOutput("\u001B[33;2mmLayoutMap 映射：com.example.View  ->  a.b\u001B[0m\n");
+        tap.onOutput("\u001B[33;2mmLayoutMap 已存在映射 key=com.example.View newValue=a.b oldValue=a.b\u001B[0m\n");
+        tap.onOutput("KEEP_ME visible\n");
+        Assert.assertEquals("KEEP_ME visible\n", kept.toString());
+        Assert.assertEquals(2, handler.filtered.get());
     }
 
     @Test
