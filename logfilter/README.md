@@ -5,12 +5,12 @@ Gradle Settings 插件。构建时按前缀丢掉日志行，命令行和 Androi
 不调用 AGP API。Gradle 7.5+（对应 AGP 7.4+）和 Gradle 8（AGP 8）用同一套日志挂钩，已在 AGP 7.x、8.x 上验证。
 
 插件 ID：`io.github.primer1889.logfilter`  
-JitPack 坐标：`com.github.Primer1889.aabResPlugin:logfilter:logfilter-1.0.8`  
+JitPack 坐标：`com.github.Primer1889.aabResPlugin:logfilter:logfilter-1.0.9`  
 入口：`com.vimedia.plugin.log.LogWhitelistPlugin`
 
 ## 接入
 
-插件发布在 [JitPack](https://jitpack.io)。这个仓库按 tag 单独构建一个插件，对外坐标是 `com.github.Primer1889.aabResPlugin:logfilter`，版本是 git tag `logfilter-1.0.8`。入口实现的是 `Plugin<Settings>`，要写在使用方工程的 `settings.gradle.kts` 里，配置阶段的日志也能滤到。
+插件发布在 [JitPack](https://jitpack.io)。这个仓库按 tag 单独构建一个插件，对外坐标是 `com.github.Primer1889.aabResPlugin:logfilter`，版本是 git tag `logfilter-1.0.9`。入口实现的是 `Plugin<Settings>`，要写在使用方工程的 `settings.gradle.kts` 里，配置阶段的日志也能滤到。
 
 ```kotlin
 pluginManagement {
@@ -33,7 +33,7 @@ pluginManagement {
 }
 
 plugins {
-    id("io.github.primer1889.logfilter") version "logfilter-1.0.8"
+    id("io.github.primer1889.logfilter") version "logfilter-1.0.9"
 }
 ```
 
@@ -105,7 +105,7 @@ IDE 那一层只过滤、不计数，避免同一条日志在命令行和 IDE �
 
 ## 发布
 
-JitPack 按 git tag 构建。推送到 `dev/loginfilter`，且改动落在 `logfilter/**`、`jitpack.yml` 或 `.github/workflows/logfilter.yml` 时，工作流会把补丁版本加一，提交后打 tag `logfilter-1.0.8` 这种名字，再等 JitPack 构建完成。仓库里还有别的插件，所以 tag 带 `logfilter-` 前缀。发布坐标是 `com.github.Primer1889.aabResPlugin:logfilter:<tag>`。`rremove-` 开头的 tag 仍只构建 rremove。
+JitPack 按 git tag 构建。推送到 `dev/loginfilter`，且改动落在 `logfilter/**`、`jitpack.yml` 或 `.github/workflows/logfilter.yml` 时，工作流会把补丁版本加一，提交后打 tag `logfilter-1.0.9` 这种名字，再等 JitPack 构建完成。仓库里还有别的插件，所以 tag 带 `logfilter-` 前缀。发布坐标是 `com.github.Primer1889.aabResPlugin:logfilter:<tag>`。`rremove-` 开头的 tag 仍只构建 rremove。
 
 仓库根目录的 `jitpack.yml` 用 JDK 17 和 Gradle 8.11.1，按 tag 前缀进入对应目录执行 `publishToMavenLocal`。JitPack 传入的 `-Pversion` 就是这个 tag。
 
