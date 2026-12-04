@@ -1,7 +1,7 @@
 # Android Plugin
 
 <p align="center">
-  <img src="docs/banner.jpg" alt="aabResPlugin" width="720">
+  <img src="docs/banner.png" alt="aabResPlugin">
 </p>
 
 ## 工程结构
