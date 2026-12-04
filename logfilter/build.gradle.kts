@@ -32,6 +32,10 @@ tasks.withType<JavaCompile>().configureEach {
     options.release.set(8)
 }
 
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+}
+
 gradlePlugin {
     plugins {
         register("logfilter") {

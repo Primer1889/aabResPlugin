@@ -12,8 +12,11 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Pattern;
 
 final class LogWhitelistHandler implements InvocationHandler {
+    private static final Pattern ANSI = Pattern.compile("\u001B\\[[\\d;]*[A-Za-z]");
+
     final String marker = LogWhitelistPlugin.MARKER;
     final int version = LogWhitelistPlugin.VERSION;
     final ClassLoader gradleClassLoader;
@@ -85,6 +88,7 @@ final class LogWhitelistHandler implements InvocationHandler {
             synchronized (buf) {
                 buf.events.clear();
                 buf.text.setLength(0);
+                buf.dropColorTail = false;
             }
         }
         allowedProgress.clear();
@@ -262,11 +266,16 @@ final class LogWhitelistHandler implements InvocationHandler {
                 lines.add(concat.substring(start, end));
                 start = end;
             }
-            for (String line : lines) {
-                if (!allow(line)) {
+            boolean[] dropTail = new boolean[]{buf.dropColorTail};
+            boolean[] keep = new boolean[lines.size()];
+            List<String> prefixes = prefixesRef.get();
+            for (int r = 0; r < lines.size(); r++) {
+                keep[r] = keepLine(lines.get(r), prefixes, dropTail);
+                if (!keep[r]) {
                     count(1);
                 }
             }
+            buf.dropColorTail = dropTail[0];
             List<Object> events = buf.events;
             String[] texts = new String[events.size()];
             for (int i = 0; i < events.size(); i++) {
@@ -291,7 +300,7 @@ final class LogWhitelistHandler implements InvocationHandler {
                     if (to <= lineFrom || from >= lineTo) {
                         continue;
                     }
-                    if (allow(lines.get(r))) {
+                    if (keep[r]) {
                         hit = true;
                         break;
                     }
@@ -322,24 +331,74 @@ final class LogWhitelistHandler implements InvocationHandler {
         return text.toString();
     }
 
-    private boolean allow(String raw) {
-        return !suppressed(raw);
+    private boolean suppressed(String raw) {
+        return suppressed(raw, prefixesRef.get());
     }
 
-    private boolean suppressed(String raw) {
-        if (raw == null) {
+    /**
+     * System.out.println 的原文会原样进日志事件。带颜色的输出在正文前有 CSI 码，
+     * 例如 {@code \033[32;2m}，控制台显示时看不出来。先剥掉再按前缀判断。
+     * 正文里如果还有换行，Gradle 会拆成多行；颜色码还没结束时，后面的行一起丢掉。
+     */
+    static boolean keepLine(String raw, List<String> prefixes, boolean[] dropTail) {
+        if (dropTail[0] && !startsNewColor(raw)) {
+            if (hasColorReset(raw)) {
+                dropTail[0] = false;
+            }
             return false;
         }
-        String line = raw.replace("\r", "").replace("\n", "").trim();
+        dropTail[0] = false;
+        if (!suppressed(raw, prefixes)) {
+            return true;
+        }
+        if (opensUnclosedColor(raw)) {
+            dropTail[0] = true;
+        }
+        return false;
+    }
+
+    static boolean suppressed(String raw, List<String> prefixes) {
+        String line = normalize(raw);
         if (line.isEmpty() || line.startsWith("[log-whitelist]")) {
             return false;
         }
-        for (String prefix : prefixesRef.get()) {
+        for (String prefix : prefixes) {
             if (prefix != null && !prefix.isEmpty() && line.startsWith(prefix)) {
                 return true;
             }
         }
         return false;
+    }
+
+    static String normalize(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        return ANSI.matcher(raw).replaceAll("").replace("\r", "").replace("\n", "").trim();
+    }
+
+    private static boolean startsNewColor(String raw) {
+        if (raw == null) {
+            return false;
+        }
+        int i = 0;
+        while (i < raw.length()) {
+            char c = raw.charAt(i);
+            if (c == ' ' || c == '\t' || c == '\r') {
+                i++;
+                continue;
+            }
+            break;
+        }
+        return raw.startsWith("\u001B[", i);
+    }
+
+    private static boolean hasColorReset(String raw) {
+        return raw != null && (raw.contains("\u001B[0m") || raw.contains("\u001B[m"));
+    }
+
+    private static boolean opensUnclosedColor(String raw) {
+        return raw != null && raw.contains("\u001B[") && !hasColorReset(raw);
     }
 
     private void forward(Object event) {

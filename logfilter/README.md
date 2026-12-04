@@ -45,7 +45,7 @@ enableLogWhitelist=true
 
 属性不是 `true` 时插件直接返回，不改 Gradle 日志链。
 
-过滤前缀写在工程根目录的 `app/pluginConfig/common/log-whitelist.txt`。文件不存在会让本次配置失败。空行和 `#` 开头的行跳过，其余每一行是一个前缀：日志去掉换行并 `trim` 之后，只要 `startsWith` 命中其中任一行，这一行就不输出。
+过滤前缀写在工程根目录的 `app/pluginConfig/common/log-whitelist.txt`。文件不存在会让本次配置失败。空行和 `#` 开头的行跳过，其余每一行是一个前缀：日志去掉 ANSI 颜色码和换行并 `trim` 之后，只要 `startsWith` 命中其中任一行，这一行就不输出。`System.out.println` 和 `logger` 走同一条输出事件。带颜色的 `println` 会在正文前带上 `\033[32;2m` 这种码，匹配时按去掉颜色码后的正文判断。正文里再换行时，Gradle 会拆成多行，颜色码还没出现 `\033[0m` 之前的后续行一起丢掉。
 
 ```text
 # 丢掉 Transform 和资源处理的进度行
@@ -93,7 +93,7 @@ IDE 那一层只过滤、不计数，避免同一条日志在命令行和 IDE �
 | `EndOutputEvent` | 先把各线程缓冲的尾巴刷掉，再原样转发。 |
 | 其他 | 原样转发。 |
 
-前缀判断：去掉 `\r`、`\n` 后 `trim`。空行，以及以 `[log-whitelist]` 开头的总结行，永不丢弃。
+前缀判断：先去掉 CSI 颜色码（`ESC [` 开头、字母结尾），再去掉 `\r`、`\n` 后 `trim`。空行，以及以 `[log-whitelist]` 开头的总结行，永不丢弃。
 
 `StyledTextOutputEvent` 的缓冲是 `ThreadLocal`。每个缓冲同时放进一个并发集合，结束时可以扫到所有线程里还没换行的尾巴。前缀列表用 `AtomicReference` 整体替换，过滤计数用 `AtomicInteger`。
 

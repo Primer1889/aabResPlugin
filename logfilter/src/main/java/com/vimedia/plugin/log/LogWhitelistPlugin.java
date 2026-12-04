@@ -24,7 +24,7 @@ import java.util.Properties;
  */
 public class LogWhitelistPlugin implements Plugin<Settings> {
     static final String MARKER = "log-whitelist-plugin";
-    static final int VERSION = 3;
+    static final int VERSION = 4;
     private static final Logger LOGGER = Logging.getLogger(LogWhitelistPlugin.class);
 
     @Override
