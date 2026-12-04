@@ -19,7 +19,7 @@ aabResPlugin/
 
 | 目录 | 作用 | 插件 ID | 说明 |
 | --- | --- | --- | --- |
-| `resguard-plugin` | 混淆 APK / AAB 的资源路径、文件名，并按规则改资源条目名 | `io.github.primer1889` | [resguard-plugin/README.md](resguard-plugin/README.md) |
+| `resguard-plugin` | 混淆 APK / AAB 的资源路径、文件名，并按规则改资源条目名 | `io.github.primer1889.resguard` | [resguard-plugin/README.md](resguard-plugin/README.md) |
 | `logfilter` | Settings 插件。按前缀丢掉构建日志，命令行和 Android Studio 都生效 | `io.github.primer1889.logfilter` | [logfilter/README.md](logfilter/README.md) |
 | `rremove` | AGP 8+。在 dex 之前删除 `removeList` 里没有外部引用的 R 字段 | `io.github.primer1889.rremove` | [rremove/README.md](rremove/README.md) |
 | `app` | `com.android.application` 示例模块，用来跑上面的插件 | — | `app/build.gradle.kts` |

@@ -102,7 +102,7 @@ jobs:
         tag="rremove-${PLUGIN_VERSION}"
         api="https://jitpack.io/api/builds/com.github.Primer1889/aabResPlugin/${tag}"
         log="https://jitpack.io/com/github/Primer1889/aabResPlugin/${tag}/build.log"
-        pom="https://jitpack.io/com/github/Primer1889/aabResPlugin/${tag}/aabResPlugin-${tag}.pom"
+        pom="https://jitpack.io/com/github/Primer1889/rremove/${tag}/rremove-${tag}.pom"
         git ls-remote --exit-code --tags origin "refs/tags/${tag}"
         echo "Trigger ${pom}"
         for attempt in $(seq 1 40); do
@@ -127,7 +127,7 @@ jobs:
           exit 1
         fi
         code=$(curl -sS -L --max-time 120 -o /tmp/rremove.pom -w "%{http_code}" "$pom" || true)
-        if [ "$code" != "200" ] || ! grep -q "<artifactId>aabResPlugin</artifactId>" /tmp/rremove.pom; then
+        if [ "$code" != "200" ] || ! grep -q "<artifactId>rremove</artifactId>" /tmp/rremove.pom || ! grep -q "<groupId>com.github.Primer1889</groupId>" /tmp/rremove.pom; then
           echo "JitPack did not serve ${pom} (http ${code})" >&2
           echo "Build log: ${log}" >&2
           cat /tmp/rremove.pom >&2 || true

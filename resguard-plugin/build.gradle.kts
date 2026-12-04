@@ -8,17 +8,13 @@ plugins {
     `maven-publish`
 }
 
-// JitPack 通过 -Pgroup / -Pversion 传入坐标。单模块构建对外会改写成
-// com.github.Primer1889:aabResPlugin:<tag>。默认版本只给本地发布用。
-val jitpackGroup = "com.github.Primer1889.aabResPlugin"
+// 对外坐标固定为 com.github.Primer1889:resguard:<tag>。
+// group 写死，不用 -Pgroup，避免被改回 com.github.Primer1889.aabResPlugin。
+// 版本仍用 -Pversion，也就是 git tag。默认版本只给本地发布用。
+val publishedGroup = "com.github.Primer1889"
 val publishedVersion = "1.0.13"
 
-val requestedGroup = providers.gradleProperty("group").orNull
-group = if (requestedGroup.isNullOrBlank() || requestedGroup == "unspecified") {
-    jitpackGroup
-} else {
-    requestedGroup
-}
+group = publishedGroup
 
 val requestedVersion = providers.gradleProperty("version").orNull
 version = if (requestedVersion.isNullOrBlank() || requestedVersion == "unspecified") {
@@ -59,7 +55,7 @@ dependencies {
 gradlePlugin {
     plugins {
         register("resGuardPlugin") {
-            id = "io.github.primer1889"
+            id = "io.github.primer1889.resguard"
             implementationClass = "com.aabres.resguard.ResGuardPlugin"
             displayName = "Android Res Guard Plugin"
             description = "Android Gradle 资源混淆打包插件，支持 AGP 7+/8+ 的 APK 与 AAB 构建产物混淆。"
@@ -72,7 +68,8 @@ publishing {
         if (name != "pluginMaven") {
             return@configureEach
         }
-        artifactId = "resguard-plugin"
+        groupId = publishedGroup
+        artifactId = "resguard"
         pom {
             name.set("Android Res Guard Plugin")
             description.set("Android Gradle 资源混淆打包插件，兼容 AGP 7+/8+，支持 APK 与 AAB 产物的资源路径混淆。")
@@ -98,7 +95,7 @@ publishing {
     }
 }
 
-// 插件 marker 的 group 是插件 ID。JitPack 对外提供的是 com.github.Primer1889:aabResPlugin。
+// 插件 marker 的 group 是插件 ID。JitPack 对外提供的是 com.github.Primer1889:resguard。
 tasks.withType<PublishToMavenLocal>().configureEach {
     if (name.contains("PluginMarker")) {
         enabled = false

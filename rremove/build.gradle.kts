@@ -8,17 +8,13 @@ plugins {
     `maven-publish`
 }
 
-// JitPack 通过 -Pgroup / -Pversion 传入坐标。单模块仓库对外会改写成
-// com.github.Primer1889:aabResPlugin:<tag>。默认版本只给本地发布用。
-val jitpackGroup = "com.github.Primer1889.aabResPlugin"
+// 对外坐标固定为 com.github.Primer1889:rremove:<tag>。
+// group 写死，不用 -Pgroup，避免被改回 com.github.Primer1889.aabResPlugin。
+// 版本仍用 -Pversion，也就是 git tag。默认版本只给本地发布用。
+val publishedGroup = "com.github.Primer1889"
 val publishedVersion = "1.0.5"
 
-val requestedGroup = providers.gradleProperty("group").orNull
-group = if (requestedGroup.isNullOrBlank() || requestedGroup == "unspecified") {
-    jitpackGroup
-} else {
-    requestedGroup
-}
+group = publishedGroup
 
 val requestedVersion = providers.gradleProperty("version").orNull
 version = if (requestedVersion.isNullOrBlank() || requestedVersion == "unspecified") {
@@ -69,6 +65,7 @@ publishing {
         if (name != "pluginMaven") {
             return@configureEach
         }
+        groupId = publishedGroup
         artifactId = "rremove"
         pom {
             name.set("rremove")
@@ -95,7 +92,7 @@ publishing {
     }
 }
 
-// 插件 marker 的 group 是插件 ID。JitPack 只提供 com.github.* 模块，不发布这份 marker。
+// 插件 marker 的 group 是插件 ID。JitPack 对外提供的是 com.github.Primer1889:rremove。
 tasks.withType<PublishToMavenLocal>().configureEach {
     if (name.contains("PluginMarker")) {
         enabled = false
