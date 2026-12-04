@@ -1,6 +1,8 @@
-# aabResPlugin
+# Android Plugin
 
-这个仓库放了三个 Gradle 插件和一个用来本地联调的 Android 示例应用。三个插件都发布到 JitPack，用法见各自的 README。
+<p align="center">
+  <img src="docs/banner.jpg" alt="aabResPlugin" width="720">
+</p>
 
 ## 工程结构
 
