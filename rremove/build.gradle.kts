@@ -13,7 +13,7 @@ plugins {
 // 同时发布 rremove 和 rremove-marker，JitPack 才按多模块保留 artifactId。
 // 对外坐标：com.github.Primer1889.aabResPlugin:rremove:<tag>。版本用 -Pversion，也就是 git tag。
 val publishedGroup = "com.github.Primer1889.aabResPlugin"
-val publishedVersion = "1.0.6"
+val publishedVersion = "1.0.7"
 
 group = publishedGroup
 
