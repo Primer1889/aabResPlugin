@@ -1,16 +1,17 @@
-name: Android CI
-run-name: 发布 ResGuard 插件 🚀
+name: Res Guard CI
+run-name: 发布 ResGuard 插件到 JitPack 🚀
 
 on:
   push:
     branches: [ "dev/resguard" ]
     paths:
       - "resguard-plugin/**"
+      - "jitpack.yml"
       - ".github/workflows/resguard.yml"
   workflow_dispatch:
 
 concurrency:
-  group: maven-central-publish
+  group: jitpack-publish-resguard
   cancel-in-progress: false
 
 permissions:
@@ -20,7 +21,6 @@ jobs:
   publish:
     if: ${{ github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]') }}
     runs-on: ubuntu-latest
-    environment: "Github Action"
     defaults:
       run:
         working-directory: resguard-plugin
@@ -51,23 +51,21 @@ jobs:
         root = Path(".")
         build_path = root / "resguard-plugin/build.gradle.kts"
         build = build_path.read_text(encoding="utf-8")
-        match = re.search(r'version = "(\d+)\.(\d+)\.(\d+)"', build)
+        match = re.search(r'val publishedVersion = "(\d+)\.(\d+)\.(\d+)"', build)
         if not match:
-            raise SystemExit("Cannot find version in resguard-plugin/build.gradle.kts")
+            raise SystemExit("Cannot find publishedVersion in resguard-plugin/build.gradle.kts")
         old = f"{match.group(1)}.{match.group(2)}.{match.group(3)}"
         new = f"{match.group(1)}.{match.group(2)}.{int(match.group(3)) + 1}"
-        build_path.write_text(build.replace(f'version = "{old}"', f'version = "{new}"', 1), encoding="utf-8")
-        app_path = root / "app/build.gradle.kts"
-        app = app_path.read_text(encoding="utf-8")
-        app_path.write_text(
-            app.replace(
-                f'id("io.github.primer1889") version "{old}"',
-                f'id("io.github.primer1889") version "{new}"',
-            ),
-            encoding="utf-8",
-        )
+        needle = f'val publishedVersion = "{old}"'
+        if needle not in build:
+            raise SystemExit(f"Cannot replace {needle}")
+        build_path.write_text(build.replace(needle, f'val publishedVersion = "{new}"', 1), encoding="utf-8")
         readme_path = root / "resguard-plugin/README.md"
-        readme_path.write_text(readme_path.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
+        readme = readme_path.read_text(encoding="utf-8")
+        updated = readme.replace(old, new)
+        if updated == readme:
+            raise SystemExit(f"{old} not found in resguard-plugin/README.md")
+        readme_path.write_text(updated, encoding="utf-8")
         with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
             env_file.write(f"PLUGIN_VERSION={new}\n")
         print(f"Bumped {old} -> {new}")
@@ -82,54 +80,67 @@ jobs:
         name: resguard-plugin
         path: resguard-plugin/build/libs/*.jar
 
-    - name: Publish to Maven Central
-      env:
-        ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
-        ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
-        SIGNING_KEY: ${{ secrets.SIGNING_IN_MEMORY_KEY }}
-        SIGNING_KEY_ID: ${{ secrets.SIGNING_IN_MEMORY_KEY_ID }}
-        SIGNING_PASSWORD: ${{ secrets.SIGNING_IN_MEMORY_KEY_PASSWORD }}
-      run: |
-        set -euo pipefail
-        if [ -z "${ORG_GRADLE_PROJECT_mavenCentralUsername}" ] || [ -z "${ORG_GRADLE_PROJECT_mavenCentralPassword}" ]; then
-          echo "MAVEN_CENTRAL_USERNAME or MAVEN_CENTRAL_PASSWORD is empty." >&2
-          exit 1
-        fi
-        key_id=$(printf '%s' "$SIGNING_KEY_ID" | tr -d '[:space:]')
-        if [ -z "$key_id" ]; then
-          echo "SIGNING_IN_MEMORY_KEY_ID is empty." >&2
-          exit 1
-        fi
-        if [ -z "$SIGNING_KEY" ]; then
-          echo "SIGNING_IN_MEMORY_KEY is empty." >&2
-          exit 1
-        fi
-        export GNUPGHOME="$RUNNER_TEMP/gnupg"
-        mkdir -p "$GNUPGHOME"
-        chmod 700 "$GNUPGHOME"
-        printf '%s\n' "allow-loopback-pinentry" > "$GNUPGHOME/gpg-agent.conf"
-        printf '%s\n' "pinentry-mode loopback" "batch" "no-tty" > "$GNUPGHOME/gpg.conf"
-        printf '%s' "$SIGNING_KEY" | sed 's/\\n/\n/g' | gpg --batch --yes --pinentry-mode loopback --import
-        gpgconf --kill gpg-agent || true
-        gpg --list-secret-keys --keyid-format LONG "$key_id" >/dev/null
-        printf 'sign-check' > "$RUNNER_TEMP/gpg-test.txt"
-        if [ -n "$SIGNING_PASSWORD" ]; then
-          gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --local-user "$key_id" --output "$RUNNER_TEMP/gpg-test.sig" --sign "$RUNNER_TEMP/gpg-test.txt" <<< "$SIGNING_PASSWORD"
-        else
-          gpg --batch --yes --pinentry-mode loopback --local-user "$key_id" --output "$RUNNER_TEMP/gpg-test.sig" --sign "$RUNNER_TEMP/gpg-test.txt"
-        fi
-        echo "Using gpg keyId=$key_id"
-        env "ORG_GRADLE_PROJECT_signing.gnupg.passphrase=$SIGNING_PASSWORD" \
-          gradle publishAndReleaseToMavenCentral --no-configuration-cache \
-          "-Psigning.gnupg.executable=gpg" \
-          "-Psigning.gnupg.keyName=$key_id" \
-          "-Psigning.gnupg.homeDir=$GNUPGHOME"
-
-    - name: Commit version bump
+    - name: Commit version bump and tag
       working-directory: .
       run: |
+        set -euo pipefail
         git config user.name "github-actions[bot]"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-        git add resguard-plugin/build.gradle.kts resguard-plugin/README.md app/build.gradle.kts
+        git add resguard-plugin/build.gradle.kts resguard-plugin/README.md
         git commit -m "chore: release resguard-plugin ${{ env.PLUGIN_VERSION }} [skip ci]"
         git push
+        tag="resguard-${{ env.PLUGIN_VERSION }}"
+        git tag "$tag"
+        git push origin "$tag"
+
+    - name: Wait for JitPack
+      working-directory: .
+      env:
+        PLUGIN_VERSION: ${{ env.PLUGIN_VERSION }}
+      run: |
+        set -euo pipefail
+        tag="resguard-${PLUGIN_VERSION}"
+        module="resguard"
+        api="https://jitpack.io/api/builds/com.github.Primer1889/aabResPlugin/${tag}"
+        log="https://jitpack.io/com/github/Primer1889/aabResPlugin/${tag}/build.log"
+        pom="https://jitpack.io/com/github/Primer1889/aabResPlugin/${module}/${tag}/${module}-${tag}.pom"
+        expected="com.github.Primer1889.aabResPlugin:${module}:${tag}"
+        git ls-remote --exit-code --tags origin "refs/tags/${tag}"
+        echo "Trigger ${pom}"
+        for attempt in $(seq 1 40); do
+          curl -fsS -L -o /tmp/jitpack-build.log --max-time 90 "$log" || true
+          body=$(curl -fsS "$api")
+          status=$(printf '%s' "$body" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("status",""))')
+          echo "attempt ${attempt}: status=${status}"
+          echo "$body"
+          lowered=$(printf '%s' "$status" | tr '[:upper:]' '[:lower:]')
+          if [ "$lowered" = "ok" ]; then
+            break
+          fi
+          if [ "$lowered" = "error" ] || [ "$lowered" = "failed" ]; then
+            echo "JitPack build failed: ${log}" >&2
+            curl -fsS "$log" || true
+            exit 1
+          fi
+          sleep 15
+        done
+        if [ "$(printf '%s' "$status" | tr '[:upper:]' '[:lower:]')" != "ok" ]; then
+          echo "Timed out waiting for JitPack: ${log}" >&2
+          exit 1
+        fi
+        curl -fsS -L --max-time 120 -o /tmp/jitpack-build.log "$log" || true
+        if ! grep -F -q "$expected" /tmp/jitpack-build.log; then
+          echo "JitPack did not publish ${expected}" >&2
+          echo "com.github.Primer1889/${module} is a GitHub repo lookup and returns 401." >&2
+          echo "Build log: ${log}" >&2
+          grep -n -A 20 "Build artifacts" /tmp/jitpack-build.log >&2 || true
+          exit 1
+        fi
+        code=$(curl -sS -L --max-time 120 -o /tmp/resguard.pom -w "%{http_code}" "$pom" || true)
+        if [ "$code" != "200" ] || ! grep -F -q "<artifactId>${module}</artifactId>" /tmp/resguard.pom || ! grep -F -q "<groupId>com.github.Primer1889.aabResPlugin</groupId>" /tmp/resguard.pom; then
+          echo "JitPack did not serve ${pom} (http ${code})" >&2
+          echo "Build log: ${log}" >&2
+          cat /tmp/resguard.pom >&2 || true
+          exit 1
+        fi
+        echo "Published ${pom}"

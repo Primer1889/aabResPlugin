@@ -2,4 +2,14 @@
 jdk:
   - openjdk17
 install:
-  - 'case "$VERSION" in logfilter-*) module=logfilter ;; rremove-*) module=rremove ;; *) echo "unsupported JitPack version: $VERSION" >&2; exit 1 ;; esac && curl -fsSL -o /tmp/gradle-8.11.1-bin.zip https://services.gradle.org/distributions/gradle-8.11.1-bin.zip && (cd /tmp && jar xf gradle-8.11.1-bin.zip) && chmod +x /tmp/gradle-8.11.1/bin/gradle && bash /tmp/gradle-8.11.1/bin/gradle --no-daemon -p "$module" build publishToMavenLocal -Pgroup=com.github.Primer1889.aabResPlugin -Pversion="$VERSION"'
+  - |
+    case "$VERSION" in
+      logfilter-*) module=logfilter ;;
+      rremove-*) module=rremove ;;
+      resguard-*) module=resguard-plugin ;;
+      *) echo "unsupported JitPack version: $VERSION" >&2; exit 1 ;;
+    esac
+    curl -fsSL -o /tmp/gradle-8.11.1-bin.zip https://services.gradle.org/distributions/gradle-8.11.1-bin.zip
+    (cd /tmp && jar xf gradle-8.11.1-bin.zip)
+    chmod +x /tmp/gradle-8.11.1/bin/gradle
+    bash /tmp/gradle-8.11.1/bin/gradle --no-daemon -p "$module" build publishToMavenLocal -Pgroup=com.github.Primer1889.aabResPlugin -Pversion="$VERSION"

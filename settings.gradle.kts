@@ -1,6 +1,6 @@
 pluginManagement {
     repositories {
-        // 仅发布在 Maven Central 的插件（如 io.github.primer1889）必须先能解析到；勿把 gradlePluginPortal 放首位
+        // 示例工程用 includeBuild 引入三个插件。这里的仓库解析 AGP 等依赖。
         mavenCentral()
         gradlePluginPortal()
         google {
