@@ -12,7 +12,7 @@ plugins {
 // group 写死，不用 -Pgroup，避免被改回 com.github.Primer1889.aabResPlugin。
 // 版本仍用 -Pversion，也就是 git tag。默认版本只给本地发布用。
 val publishedGroup = "com.github.Primer1889"
-val publishedVersion = "1.0.13"
+val publishedVersion = "1.0.14"
 
 group = publishedGroup
 
