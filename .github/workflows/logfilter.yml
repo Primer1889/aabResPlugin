@@ -100,13 +100,15 @@ jobs:
       run: |
         set -euo pipefail
         tag="logfilter-${PLUGIN_VERSION}"
+        module="logfilter"
         api="https://jitpack.io/api/builds/com.github.Primer1889/aabResPlugin/${tag}"
         log="https://jitpack.io/com/github/Primer1889/aabResPlugin/${tag}/build.log"
-        pom="https://jitpack.io/com/github/Primer1889/logfilter/${tag}/logfilter-${tag}.pom"
+        pom="https://jitpack.io/com/github/Primer1889/aabResPlugin/${module}/${tag}/${module}-${tag}.pom"
+        expected="com.github.Primer1889.aabResPlugin:${module}:${tag}"
         git ls-remote --exit-code --tags origin "refs/tags/${tag}"
         echo "Trigger ${pom}"
         for attempt in $(seq 1 40); do
-          curl -fsS -o /tmp/jitpack-build.log --max-time 30 "$log" || true
+          curl -fsS -L -o /tmp/jitpack-build.log --max-time 90 "$log" || true
           body=$(curl -fsS "$api")
           status=$(printf '%s' "$body" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("status",""))')
           echo "attempt ${attempt}: status=${status}"
@@ -126,8 +128,16 @@ jobs:
           echo "Timed out waiting for JitPack: ${log}" >&2
           exit 1
         fi
+        curl -fsS -L --max-time 120 -o /tmp/jitpack-build.log "$log" || true
+        if ! grep -F -q "$expected" /tmp/jitpack-build.log; then
+          echo "JitPack did not publish ${expected}" >&2
+          echo "com.github.Primer1889/${module} is a GitHub repo lookup and returns 401." >&2
+          echo "Build log: ${log}" >&2
+          grep -n -A 20 "Build artifacts" /tmp/jitpack-build.log >&2 || true
+          exit 1
+        fi
         code=$(curl -sS -L --max-time 120 -o /tmp/logfilter.pom -w "%{http_code}" "$pom" || true)
-        if [ "$code" != "200" ] || ! grep -q "<artifactId>logfilter</artifactId>" /tmp/logfilter.pom || ! grep -q "<groupId>com.github.Primer1889</groupId>" /tmp/logfilter.pom; then
+        if [ "$code" != "200" ] || ! grep -F -q "<artifactId>${module}</artifactId>" /tmp/logfilter.pom || ! grep -F -q "<groupId>com.github.Primer1889.aabResPlugin</groupId>" /tmp/logfilter.pom; then
           echo "JitPack did not serve ${pom} (http ${code})" >&2
           echo "Build log: ${log}" >&2
           cat /tmp/logfilter.pom >&2 || true

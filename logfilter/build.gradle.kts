@@ -6,10 +6,11 @@ plugins {
     `maven-publish`
 }
 
-// 对外坐标固定为 com.github.Primer1889:logfilter:<tag>。
-// group 写死，不用 -Pgroup，避免被改回 com.github.Primer1889.aabResPlugin。
-// 版本仍用 -Pversion，也就是 git tag。默认版本只给本地发布用。
-val publishedGroup = "com.github.Primer1889"
+// JitPack 把 com.github.Primer1889:logfilter 当成仓库 Primer1889/logfilter，访问会 401。
+// 一次构建只有一个 com.github 产物时，又会被改写成 com.github.Primer1889:aabResPlugin。
+// 同时发布 logfilter 和 logfilter-marker，JitPack 才按多模块保留 artifactId。
+// 对外坐标：com.github.Primer1889.aabResPlugin:logfilter:<tag>。版本用 -Pversion，也就是 git tag。
+val publishedGroup = "com.github.Primer1889.aabResPlugin"
 val publishedVersion = "1.0.4"
 
 group = publishedGroup
@@ -42,7 +43,22 @@ gradlePlugin {
     }
 }
 
+val coordinateMarkerJar = tasks.register<org.gradle.api.tasks.bundling.Jar>("coordinateMarkerJar") {
+    archiveBaseName.set("logfilter-marker")
+}
+
 publishing {
+    publications {
+        create<MavenPublication>("coordinateMarker") {
+            groupId = publishedGroup
+            artifactId = "logfilter-marker"
+            artifact(coordinateMarkerJar)
+            pom {
+                name.set("logfilter-marker")
+                description.set("让 JitPack 按多模块发布 logfilter，这个坐标本身不用依赖。")
+            }
+        }
+    }
     publications.withType<MavenPublication>().configureEach {
         if (name != "pluginMaven") {
             return@configureEach
@@ -74,7 +90,7 @@ publishing {
     }
 }
 
-// 插件 marker 的 group 是插件 ID。JitPack 对外提供的是 com.github.Primer1889:logfilter。
+// 插件 marker 的 group 是插件 ID。JitPack 对外提供的是 com.github.Primer1889.aabResPlugin:logfilter。
 tasks.withType<PublishToMavenLocal>().configureEach {
     if (name.contains("PluginMarker")) {
         enabled = false
