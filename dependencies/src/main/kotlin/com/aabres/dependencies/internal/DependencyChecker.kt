@@ -44,7 +44,7 @@ internal object DependencyChecker {
         return buildString {
             appendScan(variant, "compileClasspath", compile)
             appendScan(variant, "runtimeClasspath", runtime)
-            appendLine("[dependencies] $variant 排除 ${violations.size} 个")
+            appendLine("[dependencies] $variant 排除 ${violations.size} 个，已从打包依赖中移除")
             violations.forEach { violation ->
                 appendLine("[dependencies]   ${violation.coordinate}  命中 ${violation.rule}")
                 violation.classpaths.forEach { hit ->

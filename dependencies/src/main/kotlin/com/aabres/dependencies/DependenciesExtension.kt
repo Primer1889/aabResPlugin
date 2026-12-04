@@ -13,8 +13,8 @@ import java.io.File
  * [add] 增加规则，[remove] 按同一条坐标删掉规则。列表文件用 [addFile]。
  *
  * 坐标只有两种：
- * - `group:name` 拦截这个库的全部版本
- * - `group:name:version` 只拦截这一个版本
+ * - `group:name` 从产物中移除这个库的全部版本
+ * - `group:name:version` 只在解析结果正好是这个版本时移除
  */
 abstract class DependenciesExtension {
     private var resolveFile: ((Any) -> File)? = null

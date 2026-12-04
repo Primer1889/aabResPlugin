@@ -84,7 +84,7 @@ resGuard {
     )
 }
 
-// 依赖拦截。group:name 拦截全部版本，group:name:version 只拦截这一个版本。
+// 依赖树里出现这些坐标时，从打包依赖中移除，不中断构建。
 dependencyBan {
     add("androidx.emoji2:emoji2")
 }

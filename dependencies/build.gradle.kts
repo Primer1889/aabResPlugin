@@ -56,7 +56,7 @@ gradlePlugin {
             id = "io.github.primer1889.dependencies"
             implementationClass = "com.aabres.dependencies.DependenciesPlugin"
             displayName = "dependencies"
-            description = "扫描 Android 构建依赖树，按配置列表拦截禁止使用的库和版本。"
+            description = "扫描 Android 构建依赖树，把配置列表中的库从打包依赖里移除。"
         }
     }
 }
@@ -85,7 +85,7 @@ publishing {
         artifactId = "dependencies"
         pom {
             name.set("dependencies")
-            description.set("扫描 Android 构建依赖树，按配置列表拦截禁止使用的库和版本。")
+            description.set("扫描 Android 构建依赖树，把配置列表中的库从打包依赖里移除。")
             url.set("https://github.com/Primer1889/aabResPlugin")
             licenses {
                 license {

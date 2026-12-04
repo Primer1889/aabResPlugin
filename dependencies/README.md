@@ -1,8 +1,8 @@
 # dependencies
 
-扫描 Android 打包时的依赖树。解析结果里出现拦截列表中的库或版本时，构建直接失败。
+扫描 Android 打包时的依赖树。解析结果里出现拦截列表中的库或版本时，从打包依赖中移除，不打进 APK / AAB，构建继续。
 
-比较的是 **Gradle 解析之后真正选中的版本**。被冲突策略丢掉的旧版本不在树里，不会被这条规则拦到。要禁止整个库，写 `group:name`。
+比较的是 **Gradle 解析之后真正选中的版本**。被冲突策略丢掉的旧版本不在树里，不会被移除。要去掉整个库，写 `group:name`。版本规则命中当前选中的版本时，这个库会整份从打包依赖里去掉，不会换成另一个版本。
 
 插件 ID：`io.github.primer1889.dependencies`  
 JitPack 坐标：`com.github.Primer1889.aabResPlugin:dependencies:dependencies-1.0.0`  
@@ -94,7 +94,7 @@ com.android.plugin:res:1.0.0
 
 单元测试和 androidTest 的 classpath 不在这次扫描里。`annotationProcessor` 也不在。
 
-配置在工程评估完后打到控制台。扫描任务会列出两棵树上的每个坐标，以及命中的排除项。命中时任务仍然失败：
+配置在工程评估完后打到控制台。扫描任务会列出编译和运行时依赖，以及从打包依赖中移除的库。构建不会因为命中而停止：
 
 ```text
 [dependencies] apply :app
@@ -105,14 +105,14 @@ com.android.plugin:res:1.0.0
 [dependencies] release compileClasspath 扫描 40 个
 [dependencies]   androidx.appcompat:appcompat:1.7.0
 [dependencies] release runtimeClasspath 扫描 38 个
-[dependencies]   androidx.appcompat:appcompat:1.7.0
-[dependencies] release 排除 1 个
+[dependencies]   com.android.plugin:res:1.0.0
+[dependencies] release 排除 1 个，已从打包依赖中移除
 [dependencies]   com.android.plugin:res:1.0.0  命中 com.android.plugin:res
-[dependencies]     compileClasspath: com.foo:mid:1 -> com.android.plugin:res:1.0.0
-[dependencies]     runtimeClasspath: com.android.plugin:res:1.0.0
+[dependencies]     runtimeClasspath: androidx.appcompat:appcompat:1.7.0 -> com.android.plugin:res:1.0.0
+[dependencies] release 处理完成，规则 2 条
 ```
 
-没有命中时，排除数量是 0，最后再打一行 `[dependencies] release 通过，规则 2 条`。
+只出现在编译 classpath、没有进入运行时的库不会打进产物，也不会被移除。没有命中时，排除数量是 0。
 
 单独跑某个变体：
 

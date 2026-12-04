@@ -1,22 +1,24 @@
 package com.aabres.dependencies
 
 import com.aabres.dependencies.internal.DependencyChecker
-import com.aabres.dependencies.internal.ResolvedModule
 import com.aabres.dependencies.internal.RuleSet
+import com.aabres.dependencies.internal.RuntimeDependencyStripper
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
+import org.gradle.api.artifacts.Configuration
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.gradle.work.DisableCachingByDefault
 import java.io.File
 
-@DisableCachingByDefault(because = "依赖拦截只根据坐标判断，没有可复用的输出文件")
+@DisableCachingByDefault(because = "依赖移除只改解析规则，没有可复用的输出文件")
 abstract class DependenciesCheckTask : DefaultTask() {
 
     @get:Input
@@ -32,11 +34,14 @@ abstract class DependenciesCheckTask : DefaultTask() {
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val ruleFiles: ConfigurableFileCollection
 
-    @get:Input
-    abstract val compileCoordinates: ListProperty<String>
+    @get:Internal
+    lateinit var compileConfiguration: Configuration
 
-    @get:Input
-    abstract val runtimeCoordinates: ListProperty<String>
+    @get:Internal
+    lateinit var runtimeConfiguration: Configuration
+
+    @get:Internal
+    lateinit var stripper: RuntimeDependencyStripper
 
     @TaskAction
     fun check() {
@@ -61,13 +66,17 @@ abstract class DependenciesCheckTask : DefaultTask() {
             logger.lifecycle("[dependencies] $variant 没有拦截规则，跳过依赖树扫描")
             return
         }
-        val compile = compileCoordinates.get().map(ResolvedModule::decode)
-        val runtime = runtimeCoordinates.get().map(ResolvedModule::decode)
-        val violations = DependencyChecker.violations(rules.toRules(), compile, runtime)
-        logger.lifecycle(DependencyChecker.formatConsole(variant, compile, runtime, violations))
-        if (violations.isNotEmpty()) {
-            throw GradleException(DependencyChecker.formatFailure(variant, violations))
-        }
-        logger.lifecycle("[dependencies] $variant 通过，规则 ${rules.size} 条")
+        val compileModules = stripper.resolveReal(compileConfiguration)
+        stripper.resolveReal(runtimeConfiguration)
+        val prepared = stripper.lastStrip(project.path, runtimeConfiguration) ?: return
+        logger.lifecycle(
+            DependencyChecker.formatConsole(
+                variant,
+                compileModules,
+                prepared.modules,
+                prepared.removals,
+            )
+        )
+        logger.lifecycle("[dependencies] $variant 处理完成，规则 ${rules.size} 条")
     }
 }
