@@ -42,6 +42,7 @@ plugins {
 }
 
 dependencyBan {
+    enable = true
     add("com.android.plugin:res")
     add("com.android.plugin:res:1.0.0")
     remove("com.android.plugin:res:1.0.0")
@@ -50,6 +51,19 @@ dependencyBan {
 ```
 
 `com.android.application`、`com.android.library`、`com.android.dynamic-feature`、`com.android.test` 都可以用。每个变体的 `pre<Variant>Build` 会依赖 `dependencies<Variant>Check`，所以 `assemble` 和 `bundle` 在编译前就会拦下禁止的库。
+
+## 配置
+
+写在当前 module 的 `dependencyBan {}` 里。不写 `enable` 时默认开启。
+
+| 配置 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `enable` | `Boolean` | `true` | 是否拦截。`false` 时不解析依赖树，也不从打包依赖里移除。检查任务仍会执行，只打印该变体已关闭拦截 |
+| `add` | 方法 | — | 增加 `group:name` 或 `group:name:version`。可以一次传多条，重复添加只保留一条 |
+| `remove` | 方法 | — | 按同一条坐标删掉规则。列表里没有这条时什么也不做 |
+| `addFile` | 方法 | — | 读入一份拦截列表。路径相对于当前 module，和 `add` / `remove` 按书写顺序混用 |
+
+`enable = false` 只关掉扫描和移除，已经写好的规则还在。改回 `true` 后这些规则继续生效。
 
 ## 规则
 
@@ -65,8 +79,6 @@ dependencyBan {
 同一个库可以同时有模块规则和版本规则。报错时如果版本规则命中，显示版本规则。`remove("com.android.plugin:res:1.0.0")` 只删掉这一条，模块规则还在，`1.0.0` 仍会被拦住。
 
 重复 `add` 只保留一条。`remove` 按坐标删除，列表里没有这条时什么也不做。
-
-`enable = false` 时不解析依赖树，也不拦截。
 
 ## 列表文件
 
