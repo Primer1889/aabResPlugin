@@ -29,20 +29,19 @@ class ResGuardPlugin : Plugin<Project> {
                 idObfuscateList.convention(emptySet())
             }
 
-        // DSL 配置块在 apply 之后才会写入，afterEvaluate 时再输出最终配置。
-        project.afterEvaluate {
-            logPluginConfig(project, extension)
-        }
-
-        // 仅当启动任务名以本插件任务前缀 resGuard 开头时才注册混淆任务，
-        // 避免 assemble/bundle/aabresguard 等其它打包链路误接入产物变换。
+        // 任务始终注册，保证 IDE 同步可见；真正是否混淆由启动任务名前缀决定。
         val taskNames = project.gradle.startParameter.taskNames.toMutableList()
-        if (!shouldEnableResGuardTasks(taskNames)) {
+        val executeObfuscation = shouldEnableResGuardTasks(taskNames)
+        if (!executeObfuscation) {
             project.logger.lifecycle(
-                "[ResGuard] 启动任务未匹配前缀 \"$TASK_NAME_PREFIX\"，跳过资源混淆任务注册。" +
+                "[ResGuard] 启动任务未匹配前缀 \"$TASK_NAME_PREFIX\"，跳过资源混淆处理。" +
                     " taskNames=$taskNames"
             )
-            return
+        }
+
+        // DSL 配置块在 apply 之后才会写入，afterEvaluate 时再输出最终配置。
+        project.afterEvaluate {
+            logPluginConfig(project, extension, executeObfuscation, taskNames)
         }
 
         // 仅对 Android Application 模块生效
@@ -62,6 +61,9 @@ class ResGuardPlugin : Plugin<Project> {
                 if (ch.isLowerCase()) ch.titlecaseChar() else ch
             }
 
+            // enable 与启动任务前缀同时满足才真正混淆；否则任务照常接入产物链路，只做透传。
+            val guardEnabled = extension.enable.map { enabled -> enabled && executeObfuscation }
+
             // ---- APK 产物混淆 ----
             val apkTask = project.tasks.register(
                 "resGuard${capitalized}Apk",
@@ -69,7 +71,7 @@ class ResGuardPlugin : Plugin<Project> {
             ) { task ->
                 task.group = TASK_GROUP
                 task.description = "对 $variantName 变体的 APK 资源进行混淆"
-                task.guardEnabled.set(extension.enable)
+                task.guardEnabled.set(guardEnabled)
                 task.verbose.set(extension.verbose)
                 task.whiteList.set(extension.whiteList)
                 task.idObfuscateList.set(extension.idObfuscateList)
@@ -102,7 +104,7 @@ class ResGuardPlugin : Plugin<Project> {
             ) { task ->
                 task.group = TASK_GROUP
                 task.description = "对 $variantName 变体的 AAB 资源进行混淆"
-                task.guardEnabled.set(extension.enable)
+                task.guardEnabled.set(guardEnabled)
                 task.verbose.set(extension.verbose)
                 task.whiteList.set(extension.whiteList)
                 task.idObfuscateList.set(extension.idObfuscateList)
@@ -134,13 +136,19 @@ class ResGuardPlugin : Plugin<Project> {
         }
     }
 
-    private fun logPluginConfig(project: Project, extension: ResGuardExtension) {
+    private fun logPluginConfig(
+        project: Project,
+        extension: ResGuardExtension,
+        executeObfuscation: Boolean,
+        taskNames: List<String>
+    ) {
         val enabled = extension.enable.getOrElse(true)
         val verbose = extension.verbose.getOrElse(false)
         val whiteList = extension.whiteList.getOrElse(emptySet()).toList()
         val idObfuscateList = extension.idObfuscateList.getOrElse(emptySet()).toList()
         project.logger.lifecycle(
             "[ResGuard] 配置 project=${project.path}, enable=$enabled, verbose=$verbose, " +
+                "executeObfuscation=$executeObfuscation, taskNames=$taskNames, " +
                 "whiteList=$whiteList, idObfuscateList=$idObfuscateList"
         )
     }
@@ -170,13 +178,14 @@ class ResGuardPlugin : Plugin<Project> {
         private const val TASK_NAME_PREFIX = TASK_GROUP
 
         /**
-         * 解析 Gradle 启动任务名，判断是否应注册本插件混淆任务。
+         * 解析 Gradle 启动任务名，判断本次构建是否真正执行资源混淆。
+         * 任务本身始终注册，前缀不匹配时只做产物透传。
          *
          * 支持带工程路径与不带路径的写法，例如：
          * - `:app:resGuardBundleCommonRelease`
          * - `resguardCommonRelease`
          *
-         * 不以本插件前缀开头的任务（如 `aabresguardCommonRelease`）不启用。
+         * 不以本插件前缀开头的任务（如 `aabresguardCommonRelease`）不执行混淆。
          */
         internal fun shouldEnableResGuardTasks(taskNames: List<String>): Boolean {
             return taskNames.any { taskName ->
