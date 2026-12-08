@@ -29,6 +29,17 @@ class ResGuardPlugin : Plugin<Project> {
                 idObfuscateList.convention(emptySet())
             }
 
+        // 仅当启动任务名以本插件任务前缀 resGuard 开头时才注册混淆任务，
+        // 避免 assemble/bundle/aabresguard 等其它打包链路误接入产物变换。
+        val taskNames = project.gradle.startParameter.taskNames.toMutableList()
+        if (!shouldEnableResGuardTasks(taskNames)) {
+            project.logger.lifecycle(
+                "[ResGuard] 启动任务未匹配前缀 \"$TASK_NAME_PREFIX\"，跳过资源混淆任务注册。" +
+                    " taskNames=$taskNames"
+            )
+            return
+        }
+
         // 仅对 Android Application 模块生效
         val androidComponents = project.extensions
             .findByType(ApplicationAndroidComponentsExtension::class.java)
@@ -105,6 +116,7 @@ class ResGuardPlugin : Plugin<Project> {
                 )
                 .toTransform(SingleArtifact.BUNDLE)
 
+
             // 旧版本任务名是 resGuardBundleRelease，变体名在末尾。只做别名，避免再次接入 BUNDLE 变换。
             val legacyBundleTaskName = "resGuardBundle$capitalized"
             if (legacyBundleTaskName != bundleTask.name) {
@@ -139,6 +151,29 @@ class ResGuardPlugin : Plugin<Project> {
 
     companion object {
         private const val TASK_GROUP = "resGuard"
+        private const val TASK_NAME_PREFIX = TASK_GROUP
+
+        /**
+         * 解析 Gradle 启动任务名，判断是否应注册本插件混淆任务。
+         *
+         * 支持带工程路径与不带路径的写法，例如：
+         * - `:app:resGuardBundleCommonRelease`
+         * - `resguardCommonRelease`
+         *
+         * 不以本插件前缀开头的任务（如 `aabresguardCommonRelease`）不启用。
+         */
+        internal fun shouldEnableResGuardTasks(taskNames: List<String>): Boolean {
+            return taskNames.any { taskName ->
+                leafTaskName(taskName).startsWith(TASK_NAME_PREFIX, ignoreCase = true)
+            }
+        }
+
+        /** 去掉 `:project:` 路径，只保留叶子任务名。 */
+        private fun leafTaskName(taskName: String): String {
+            val trimmed = taskName.trim()
+            if (trimmed.isEmpty()) return trimmed
+            return trimmed.substringAfterLast(':')
+        }
 
         /**
          * 默认白名单——仅限 res 目录（APK 为 `res/`，AAB 为 `base/res/`）。
