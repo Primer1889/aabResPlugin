@@ -15,6 +15,12 @@ class DependenciesExtensionTest {
     val folder = TemporaryFolder()
 
     @Test
+    fun logResolvedDefaultsToFalse() {
+        val extension = newExtension()
+        assertEquals(false, extension.logResolved.get())
+    }
+
+    @Test
     fun addAndRemoveKeepOperationOrder() {
         val extension = newExtension()
         extension.add("com.android.plugin:res")

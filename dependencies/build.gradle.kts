@@ -13,7 +13,7 @@ plugins {
 // 同时发布 dependencies 和 dependencies-marker，JitPack 才按多模块保留 artifactId。
 // 对外坐标：com.github.Primer1889.aabResPlugin:dependencies:<tag>。版本用 -Pversion，也就是 git tag。
 val publishedGroup = "com.github.Primer1889.aabResPlugin"
-val publishedVersion = "1.0.1"
+val publishedVersion = "1.0.3"
 
 group = publishedGroup
 

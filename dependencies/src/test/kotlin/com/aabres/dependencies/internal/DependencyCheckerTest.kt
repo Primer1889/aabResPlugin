@@ -1,6 +1,7 @@
 package com.aabres.dependencies.internal
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -33,7 +34,7 @@ class DependencyCheckerTest {
             listOf("compileClasspath", "runtimeClasspath"),
             violations[0].classpaths.map { it.classpath },
         )
-        val console = DependencyChecker.formatConsole("release", compile, runtime, violations)
+        val console = DependencyChecker.formatConsole("release", compile, runtime, violations, true)
         assertTrue(console.contains("release compileClasspath 扫描 2 个"))
         assertTrue(console.contains("[dependencies]   androidx.core:core:1.13.1"))
         assertTrue(console.contains("[dependencies]   com.android.plugin:res:1.2.3"))
@@ -45,6 +46,25 @@ class DependencyCheckerTest {
         assertTrue(message.contains("变体 release"))
         assertTrue(message.contains("com.foo:mid:1 -> com.android.plugin:res:1.2.3"))
         assertTrue(message.contains("runtimeClasspath: com.android.plugin:res:1.2.3"))
+    }
+
+    @Test
+    fun resolvedDependenciesStayHiddenUnlessRequested() {
+        val compile = listOf(resolved("androidx.core:core:1.13.1", listOf("androidx.core:core:1.13.1")))
+        val runtime = listOf(resolved("com.android.plugin:res:1.2.3", listOf("com.android.plugin:res:1.2.3")))
+        val violations = listOf(
+            Violation(
+                "com.android.plugin:res:1.2.3",
+                "com.android.plugin:res",
+                listOf(ClasspathHit("runtimeClasspath", listOf("com.android.plugin:res:1.2.3"))),
+            )
+        )
+        val console = DependencyChecker.formatConsole("release", compile, runtime, violations, false)
+        assertTrue(console.contains("release compileClasspath 扫描 1 个"))
+        assertTrue(console.contains("release runtimeClasspath 扫描 1 个"))
+        assertTrue(console.contains("release 排除 1 个"))
+        assertTrue(console.contains("com.android.plugin:res:1.2.3  命中 com.android.plugin:res"))
+        assertFalse(console.contains("androidx.core:core:1.13.1"))
     }
 
     @Test

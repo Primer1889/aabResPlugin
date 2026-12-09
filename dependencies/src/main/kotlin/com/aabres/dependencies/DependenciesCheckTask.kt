@@ -28,6 +28,9 @@ abstract class DependenciesCheckTask : DefaultTask() {
     abstract val checkEnabled: Property<Boolean>
 
     @get:Input
+    abstract val logResolved: Property<Boolean>
+
+    @get:Input
     abstract val ruleOperations: ListProperty<String>
 
     @get:InputFiles
@@ -42,6 +45,10 @@ abstract class DependenciesCheckTask : DefaultTask() {
 
     @get:Internal
     lateinit var stripper: RuntimeDependencyStripper
+
+    init {
+        logResolved.convention(false)
+    }
 
     @TaskAction
     fun check() {
@@ -75,6 +82,7 @@ abstract class DependenciesCheckTask : DefaultTask() {
                 compileModules,
                 prepared.modules,
                 prepared.removals,
+                logResolved.get(),
             )
         )
         logger.lifecycle("[dependencies] $variant 处理完成，规则 ${rules.size} 条")

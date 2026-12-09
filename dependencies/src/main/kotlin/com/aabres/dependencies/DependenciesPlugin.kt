@@ -24,6 +24,7 @@ class DependenciesPlugin : Plugin<Project> {
             DependenciesExtension::class.java
         )
         extension.enable.convention(true)
+        extension.logResolved.convention(false)
         extension.ruleOperations.convention(emptyList())
         extension.attachFileResolver { project.file(it) }
         val stripper = RuntimeDependencyStripper()
@@ -59,7 +60,8 @@ class DependenciesPlugin : Plugin<Project> {
 
     private fun logConfiguration(project: Project, extension: DependenciesExtension) {
         val enabled = extension.enable.getOrElse(true)
-        project.logger.lifecycle("[dependencies] 配置 enable=$enabled")
+        val logResolved = extension.logResolved.getOrElse(false)
+        project.logger.lifecycle("[dependencies] 配置 enable=$enabled logResolved=$logResolved")
         val notations = try {
             configuredRules(extension)
         } catch (failure: IllegalArgumentException) {
@@ -105,6 +107,7 @@ class DependenciesPlugin : Plugin<Project> {
             check.description = "扫描 $variantName 的依赖树，把拦截列表中的库从打包依赖里移除"
             check.variantName.set(variantName)
             check.checkEnabled.set(extension.enable)
+            check.logResolved.set(extension.logResolved)
             check.ruleOperations.set(extension.ruleOperations)
             check.ruleFiles.setFrom(extension.ruleFiles)
             check.compileConfiguration = variant.compileConfiguration
