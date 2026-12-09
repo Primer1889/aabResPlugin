@@ -29,6 +29,11 @@ class ResGuardPlugin : Plugin<Project> {
                 idObfuscateList.convention(emptySet())
             }
 
+        // DSL 配置块在 apply 之后才会写入，afterEvaluate 时再输出最终配置。
+        project.afterEvaluate {
+            logPluginConfig(project, extension)
+        }
+
         // 仅当启动任务名以本插件任务前缀 resGuard 开头时才注册混淆任务，
         // 避免 assemble/bundle/aabresguard 等其它打包链路误接入产物变换。
         val taskNames = project.gradle.startParameter.taskNames.toMutableList()
@@ -127,6 +132,17 @@ class ResGuardPlugin : Plugin<Project> {
                 }
             }
         }
+    }
+
+    private fun logPluginConfig(project: Project, extension: ResGuardExtension) {
+        val enabled = extension.enable.getOrElse(true)
+        val verbose = extension.verbose.getOrElse(false)
+        val whiteList = extension.whiteList.getOrElse(emptySet()).toList()
+        val idObfuscateList = extension.idObfuscateList.getOrElse(emptySet()).toList()
+        project.logger.lifecycle(
+            "[ResGuard] 配置 project=${project.path}, enable=$enabled, verbose=$verbose, " +
+                "whiteList=$whiteList, idObfuscateList=$idObfuscateList"
+        )
     }
 
     /**
