@@ -22,6 +22,9 @@ abstract class DependenciesExtension {
     /** 为 false 时不解析依赖树，也不拦截。 */
     abstract val enable: Property<Boolean>
 
+    /** 为 true 时，扫描任务列出解析到的全部依赖。默认只打印数量和被移除的库。 */
+    abstract val logResolved: Property<Boolean>
+
     /**
      * 按书写顺序执行的规则操作。构建脚本用 [add]、[remove]、[addFile]。
      * `+坐标` 添加，`-坐标` 删除，`@绝对路径` 读入列表文件。

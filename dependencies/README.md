@@ -43,6 +43,7 @@ plugins {
 
 dependencyBan {
     enable = true
+    logResolved = false
     add("com.android.plugin:res")
     add("com.android.plugin:res:1.0.0")
     remove("com.android.plugin:res:1.0.0")
@@ -59,11 +60,12 @@ dependencyBan {
 | 配置 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `enable` | `Boolean` | `true` | 是否拦截。`false` 时不解析依赖树，也不从打包依赖里移除。检查任务仍会执行，只打印该变体已关闭拦截 |
+| `logResolved` | `Boolean` | `false` | 是否列出解析到的全部依赖。`false` 时只打印扫描数量和被移除的库 |
 | `add` | 方法 | — | 增加 `group:name` 或 `group:name:version`。可以一次传多条，重复添加只保留一条 |
 | `remove` | 方法 | — | 按同一条坐标删掉规则。列表里没有这条时什么也不做 |
 | `addFile` | 方法 | — | 读入一份拦截列表。路径相对于当前 module，和 `add` / `remove` 按书写顺序混用 |
 
-`enable = false` 只关掉扫描和移除，已经写好的规则还在。改回 `true` 后这些规则继续生效。
+`enable = false` 只关掉扫描和移除，已经写好的规则还在。改回 `true` 后这些规则继续生效。`logResolved` 只影响日志，不改变移除结果。
 
 ## 规则
 
@@ -106,11 +108,11 @@ com.android.plugin:res:1.0.0
 
 单元测试和 androidTest 的 classpath 不在这次扫描里。`annotationProcessor` 也不在。
 
-配置在工程评估完后打到控制台。扫描任务会列出编译和运行时依赖，以及从打包依赖中移除的库。构建不会因为命中而停止：
+配置在工程评估完后打到控制台。扫描任务打印编译和运行时依赖的数量，以及从打包依赖中移除的库。`logResolved = true` 时再列出解析到的每一条依赖。构建不会因为命中而停止：
 
 ```text
 [dependencies] apply :app
-[dependencies] 配置 enable=true
+[dependencies] 配置 enable=true logResolved=true
 [dependencies] 拦截 2 条
 [dependencies]   com.android.plugin:res
 [dependencies]   com.android.plugin:res:1.0.0
@@ -123,6 +125,8 @@ com.android.plugin:res:1.0.0
 [dependencies]     runtimeClasspath: androidx.appcompat:appcompat:1.7.0 -> com.android.plugin:res:1.0.0
 [dependencies] release 处理完成，规则 2 条
 ```
+
+`logResolved = false` 时，上面两条 classpath 只保留「扫描 N 个」，不再逐条列出依赖。被移除的库仍然打印。
 
 只出现在编译 classpath、没有进入运行时的库不会打进产物，也不会被移除。没有命中时，排除数量是 0。
 

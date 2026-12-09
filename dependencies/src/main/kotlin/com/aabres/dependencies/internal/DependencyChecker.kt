@@ -40,10 +40,11 @@ internal object DependencyChecker {
         compile: List<ResolvedModule>,
         runtime: List<ResolvedModule>,
         violations: List<Violation>,
+        logResolved: Boolean,
     ): String {
         return buildString {
-            appendScan(variant, "compileClasspath", compile)
-            appendScan(variant, "runtimeClasspath", runtime)
+            appendScan(variant, "compileClasspath", compile, logResolved)
+            appendScan(variant, "runtimeClasspath", runtime, logResolved)
             appendLine("[dependencies] $variant 排除 ${violations.size} 个，已从打包依赖中移除")
             violations.forEach { violation ->
                 appendLine("[dependencies]   ${violation.coordinate}  命中 ${violation.rule}")
@@ -73,8 +74,10 @@ internal object DependencyChecker {
         variant: String,
         classpath: String,
         modules: List<ResolvedModule>,
+        logResolved: Boolean,
     ) {
         appendLine("[dependencies] $variant $classpath 扫描 ${modules.size} 个")
+        if (!logResolved) return
         modules.map { it.coordinate.notation }.sorted().forEach { notation ->
             appendLine("[dependencies]   $notation")
         }
