@@ -183,7 +183,16 @@ internal object ResObfuscator {
                         !BundlePathMapping.isResourcesArsc(oldName) &&
                         !BundlePathMapping.isResourcesPb(oldName)
                     ) {
-                        ResourceIdPatcher.patchBytes(payload, resourceIdRemap)?.let { payload = it }
+                        val dex = DexChecksum.isDexEntry(oldName)
+                        val patched = if (dex) {
+                            DexResourceIdPatcher.patch(payload, resourceIdRemap)
+                        } else {
+                            ResourceIdPatcher.patchBytes(payload, resourceIdRemap)
+                        }
+                        if (patched != null) {
+                            if (dex) DexChecksum.recompute(patched)
+                            payload = patched
+                        }
                     }
 
                     val xmlNameMapping = mappingRegistry.toXmlNameMapping()

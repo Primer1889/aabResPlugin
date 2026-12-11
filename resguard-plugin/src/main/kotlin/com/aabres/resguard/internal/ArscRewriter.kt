@@ -127,7 +127,10 @@ internal object ArscRewriter {
             arsc.copyOfRange(gStart, gStart + gPool.chunkSize)
         }
 
-        // 2) 遍历 ResTable 剩余 chunks，对 ResTable_package 做 key 池重写
+        // 2) 遍历 ResTable 剩余 chunks，对 ResTable_package 做 key 池重写。
+        // 是否参与混淆必须用改写前的路径。newValueStrings 已是新路径，不在 pathMapping 的 key 里；
+        // 拿它判断会把全部文件型 entry 当成白名单，Name 保持原名，并被拆回 drawable 等原 type。
+        // JADX / APK Analyzer 读的是 type 池和 key 池，因此会把资源名完整还原。
         val resultChunks = mutableListOf<ByteArray>()
         val nameMapping = LinkedHashMap<String, String>()
         val resourceIdRemap = LinkedHashMap<Int, Int>()
@@ -145,7 +148,7 @@ internal object ArscRewriter {
                 packagesProcessed++
                 val pkgResult = rewritePackage(
                     arsc, pos, cSize,
-                    newValueStrings, pathMapping, idObfuscatePatterns
+                    gPool.strings, pathMapping, idObfuscatePatterns
                 )
                 resultChunks += pkgResult.bytes
                 keyChanged += pkgResult.keyChanged
