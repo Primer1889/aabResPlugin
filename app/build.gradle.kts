@@ -86,7 +86,7 @@ resGuard {
 
 // 依赖树里出现这些坐标时，从打包依赖中移除，不中断构建。
 dependencyBan {
-    add("androidx.emoji2:emoji2")
+
 }
 
 apply(from = "tools/aab-install.gradle.kts")
