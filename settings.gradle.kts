@@ -1,6 +1,6 @@
 pluginManagement {
     repositories {
-        // 示例工程用 includeBuild 引入三个插件。这里的仓库解析 AGP 等依赖。
+        // 示例工程用 includeBuild 引入插件。这里的仓库解析 AGP 等依赖。
         mavenCentral()
         gradlePluginPortal()
         google {
@@ -14,6 +14,7 @@ pluginManagement {
     includeBuild("resguard-plugin") // 本地调试插件源码时取消本行注释
     includeBuild("logfilter")
     includeBuild("rremove")
+    includeBuild("dependencies")
 }
 plugins {
     id("org.gradle.toolchains.foojay-resolver-convention") version "0.10.0"

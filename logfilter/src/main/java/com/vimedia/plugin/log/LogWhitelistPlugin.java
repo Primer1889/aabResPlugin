@@ -6,9 +6,11 @@ import org.gradle.api.initialization.Settings;
 import org.gradle.api.invocation.Gradle;
 import org.gradle.api.logging.Logger;
 import org.gradle.api.logging.Logging;
+import org.gradle.api.logging.StandardOutputListener;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.PrintStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -17,6 +19,7 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 按 gradle/log-whitelist.txt 的前缀丢掉日志行。
@@ -24,7 +27,7 @@ import java.util.Properties;
  */
 public class LogWhitelistPlugin implements Plugin<Settings> {
     static final String MARKER = "log-whitelist-plugin";
-    static final int VERSION = 3;
+    static final int VERSION = 5;
     private static final Logger LOGGER = Logging.getLogger(LogWhitelistPlugin.class);
 
     @Override
@@ -155,6 +158,7 @@ public class LogWhitelistPlugin implements Plugin<Settings> {
                     Reflect.call(existing, "discardAll");
                     Reflect.call(existing, "attach", gradle);
                     installSide(gradleClassLoader, managerClass, manager, prefixes);
+                    installCapture(existing);
                     return existing;
                 }
                 if (MARKER.equals(marker) || "console-log-whitelist".equals(marker)) {
@@ -177,6 +181,7 @@ public class LogWhitelistPlugin implements Plugin<Settings> {
                 throw new GradleException("替换 OutputEventListenerManager.renderer 失败");
             }
             installSide(gradleClassLoader, managerClass, manager, prefixes);
+            installCapture(created);
             return created;
         } catch (GradleException e) {
             throw e;
@@ -215,6 +220,118 @@ public class LogWhitelistPlugin implements Plugin<Settings> {
             managerClass.getMethod("setListener", listenerClass).invoke(manager, proxy);
         } catch (Exception ignored) {
         }
+    }
+
+    /**
+     * System.out 先变成事件，再由 broadcaster 同时交给 renderer 和 other。
+     * 只丢掉 renderer 时，Android Studio 走的 other 仍会把这行打出来。
+     * 在捕获流上按行丢掉，两条路径都不会收到。
+     */
+    private static void installCapture(Object handler) {
+        if (!(handler instanceof LogWhitelistHandler)) {
+            LOGGER.quiet("[log-whitelist] 未能挂上 System.out，仍只过滤日志事件");
+            return;
+        }
+        boolean out = hookCapture(System.out, (LogWhitelistHandler) handler);
+        hookCapture(System.err, (LogWhitelistHandler) handler);
+        if (out) {
+            LOGGER.quiet("[log-whitelist] 已在 System.out 上按行过滤");
+        } else {
+            LOGGER.quiet("[log-whitelist] 未能挂上 System.out，仍只过滤日志事件");
+        }
+    }
+
+    private static boolean hookCapture(PrintStream stream, LogWhitelistHandler handler) {
+        try {
+            Object system = loggingSystem(stream);
+            if (system == null) {
+                return false;
+            }
+            Field listenerField = declaredField(system.getClass(), "listener");
+            Field destinationField = declaredField(system.getClass(), "destination");
+            if (listenerField == null || destinationField == null) {
+                return false;
+            }
+            listenerField.setAccessible(true);
+            destinationField.setAccessible(true);
+            Object current = listenerField.get(system);
+            if (current instanceof StdoutTap && ((StdoutTap) current).version == VERSION) {
+                ((StdoutTap) current).bind(handler);
+                pointAt(destinationField.get(system), current);
+                return true;
+            }
+            StandardOutputListener delegate = unwrapCapture(current);
+            if (delegate == null) {
+                return false;
+            }
+            StdoutTap tap = new StdoutTap(delegate, handler);
+            setFinalField(system, listenerField, tap);
+            Object destination = destinationField.get(system);
+            if (!(destination instanceof AtomicReference)) {
+                return false;
+            }
+            Object pointed = ((AtomicReference<?>) destination).get();
+            if (pointed != current && !isCaptureTap(pointed) && !isOutputEventDestination(pointed)) {
+                return false;
+            }
+            @SuppressWarnings("unchecked")
+            AtomicReference<Object> ref = (AtomicReference<Object>) destination;
+            ref.set(tap);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static Object loggingSystem(PrintStream stream) {
+        if (stream == null || !stream.getClass().getName().endsWith("LinePerThreadBufferingOutputStream")) {
+            return null;
+        }
+        Object textStream = Reflect.readField(stream, "handler");
+        if (textStream == null) {
+            return null;
+        }
+        return Reflect.readField(textStream, "this$0");
+    }
+
+    private static Field declaredField(Class<?> type, String name) {
+        while (type != null) {
+            try {
+                return type.getDeclaredField(name);
+            } catch (NoSuchFieldException e) {
+                type = type.getSuperclass();
+            }
+        }
+        return null;
+    }
+
+    private static boolean isCaptureTap(Object listener) {
+        return "log-whitelist-stdout".equals(Reflect.readField(listener, "marker"));
+    }
+
+    private static boolean isOutputEventDestination(Object listener) {
+        return listener != null && listener.getClass().getName().endsWith("OutputEventDestination");
+    }
+
+    private static void pointAt(Object destination, Object tap) {
+        if (destination instanceof AtomicReference && (isCaptureTap(((AtomicReference<?>) destination).get())
+                || isOutputEventDestination(((AtomicReference<?>) destination).get()))) {
+            @SuppressWarnings("unchecked")
+            AtomicReference<Object> ref = (AtomicReference<Object>) destination;
+            ref.set(tap);
+        }
+    }
+
+    private static StandardOutputListener unwrapCapture(Object current) {
+        Object cursor = current;
+        while (isCaptureTap(cursor)) {
+            Object next = Reflect.readField(cursor, "delegate");
+            if (!(next instanceof StandardOutputListener) || next == cursor) {
+                break;
+            }
+            cursor = next;
+        }
+        return cursor instanceof StandardOutputListener ? (StandardOutputListener) cursor : null;
     }
 
     private static void setFinalField(Object target, Field field, Object value) throws Exception {

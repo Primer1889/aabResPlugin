@@ -1,0 +1,148 @@
+name: Dependencies CI
+run-name: 发布 dependencies 插件到 JitPack 🚀
+
+on:
+  push:
+    branches: [ "dev/dependencies" ]
+    paths:
+      - "dependencies/**"
+      - "jitpack.yml"
+      - ".github/workflows/dependencies.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: jitpack-publish-dependencies
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    if: ${{ github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]') }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: dependencies
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: set up JDK 17
+      uses: actions/setup-java@v4
+      with:
+        java-version: '17'
+        distribution: 'temurin'
+        cache: gradle
+
+    - name: Setup Gradle
+      uses: gradle/actions/setup-gradle@v4
+      with:
+        gradle-version: '8.11.1'
+
+    - name: Bump patch version
+      working-directory: .
+      run: |
+        python3 - <<'PY'
+        import os
+        import re
+        from pathlib import Path
+
+        root = Path(".")
+        build_path = root / "dependencies/build.gradle.kts"
+        build = build_path.read_text(encoding="utf-8")
+        match = re.search(r'val publishedVersion = "(\d+)\.(\d+)\.(\d+)"', build)
+        if not match:
+            raise SystemExit("Cannot find publishedVersion in dependencies/build.gradle.kts")
+        old = f"{match.group(1)}.{match.group(2)}.{match.group(3)}"
+        new = f"{match.group(1)}.{match.group(2)}.{int(match.group(3)) + 1}"
+        needle = f'val publishedVersion = "{old}"'
+        if needle not in build:
+            raise SystemExit(f"Cannot replace {needle}")
+        build_path.write_text(build.replace(needle, f'val publishedVersion = "{new}"', 1), encoding="utf-8")
+        readme_path = root / "dependencies/README.md"
+        readme = readme_path.read_text(encoding="utf-8")
+        token_old = f"dependencies-{old}"
+        token_new = f"dependencies-{new}"
+        updated = readme.replace(token_old, token_new)
+        if updated == readme:
+            raise SystemExit(f"{token_old} not found in dependencies/README.md")
+        readme_path.write_text(updated, encoding="utf-8")
+        with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
+            env_file.write(f"PLUGIN_VERSION={new}\n")
+        print(f"Bumped {old} -> {new}")
+        PY
+
+    - name: Build plugin
+      run: gradle build
+
+    - name: Upload plugin artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: dependencies
+        path: dependencies/build/libs/*.jar
+
+    - name: Commit version bump and tag
+      working-directory: .
+      run: |
+        set -euo pipefail
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git add dependencies/build.gradle.kts dependencies/README.md
+        git commit -m "chore: release dependencies ${{ env.PLUGIN_VERSION }} [skip ci]"
+        git push
+        tag="dependencies-${{ env.PLUGIN_VERSION }}"
+        git tag "$tag"
+        git push origin "$tag"
+
+    - name: Wait for JitPack
+      working-directory: .
+      env:
+        PLUGIN_VERSION: ${{ env.PLUGIN_VERSION }}
+      run: |
+        set -euo pipefail
+        tag="dependencies-${PLUGIN_VERSION}"
+        module="dependencies"
+        api="https://jitpack.io/api/builds/com.github.Primer1889/aabResPlugin/${tag}"
+        log="https://jitpack.io/com/github/Primer1889/aabResPlugin/${tag}/build.log"
+        pom="https://jitpack.io/com/github/Primer1889/aabResPlugin/${module}/${tag}/${module}-${tag}.pom"
+        expected="com.github.Primer1889.aabResPlugin:${module}:${tag}"
+        git ls-remote --exit-code --tags origin "refs/tags/${tag}"
+        echo "Trigger ${pom}"
+        for attempt in $(seq 1 40); do
+          curl -fsS -L -o /tmp/jitpack-build.log --max-time 90 "$log" || true
+          body=$(curl -fsS "$api")
+          status=$(printf '%s' "$body" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("status",""))')
+          echo "attempt ${attempt}: status=${status}"
+          echo "$body"
+          lowered=$(printf '%s' "$status" | tr '[:upper:]' '[:lower:]')
+          if [ "$lowered" = "ok" ]; then
+            break
+          fi
+          if [ "$lowered" = "error" ] || [ "$lowered" = "failed" ]; then
+            echo "JitPack build failed: ${log}" >&2
+            curl -fsS "$log" || true
+            exit 1
+          fi
+          sleep 15
+        done
+        if [ "$(printf '%s' "$status" | tr '[:upper:]' '[:lower:]')" != "ok" ]; then
+          echo "Timed out waiting for JitPack: ${log}" >&2
+          exit 1
+        fi
+        curl -fsS -L --max-time 120 -o /tmp/jitpack-build.log "$log" || true
+        if ! grep -F -q "$expected" /tmp/jitpack-build.log; then
+          echo "JitPack did not publish ${expected}" >&2
+          echo "com.github.Primer1889/${module} is a GitHub repo lookup and returns 401." >&2
+          echo "Build log: ${log}" >&2
+          grep -n -A 20 "Build artifacts" /tmp/jitpack-build.log >&2 || true
+          exit 1
+        fi
+        code=$(curl -sS -L --max-time 120 -o /tmp/dependencies.pom -w "%{http_code}" "$pom" || true)
+        if [ "$code" != "200" ] || ! grep -F -q "<artifactId>${module}</artifactId>" /tmp/dependencies.pom || ! grep -F -q "<groupId>com.github.Primer1889.aabResPlugin</groupId>" /tmp/dependencies.pom; then
+          echo "JitPack did not serve ${pom} (http ${code})" >&2
+          echo "Build log: ${log}" >&2
+          cat /tmp/dependencies.pom >&2 || true
+          exit 1
+        fi
+        echo "Published ${pom}"
