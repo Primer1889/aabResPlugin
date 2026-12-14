@@ -1,6 +1,8 @@
 package com.aabres.resguard
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -23,6 +25,29 @@ class ResGuardPluginTaskNameTest {
                 listOf("assembleDebug", ":app:resGuardCommonReleaseBundle")
             )
         )
+        assertTrue(
+            ResGuardPlugin.shouldEnableResGuardTasks(
+                listOf(":app:resGuardCommonApkDebug", ":app:resGuardCommonApkRelease")
+            )
+        )
+    }
+
+    @Test
+    fun legacyApkTaskNamesInsertApkBetweenFlavorAndBuildType() {
+        assertEquals(
+            "resGuardCommonApkDebug",
+            ResGuardPlugin.legacyApkTaskName("common", "debug")
+        )
+        assertEquals(
+            "resGuardCommonApkRelease",
+            ResGuardPlugin.legacyApkTaskName("common", "release")
+        )
+        assertEquals(
+            "resGuardApkDebug",
+            ResGuardPlugin.legacyApkTaskName(null, "debug")
+        )
+        assertNull(ResGuardPlugin.legacyApkTaskName("common", null))
+        assertNull(ResGuardPlugin.legacyApkTaskName("common", ""))
     }
 
     @Test
