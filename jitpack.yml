@@ -8,6 +8,7 @@ install:
       rremove-*) module=rremove ;;
       resguard-*) module=resguard-plugin ;;
       dependencies-*) module=dependencies ;;
+      metaRemove-*) module=metaRemove ;;
       *) echo "unsupported JitPack version: $VERSION" >&2; exit 1 ;;
     esac
     curl -fsSL -o /tmp/gradle-8.11.1-bin.zip https://services.gradle.org/distributions/gradle-8.11.1-bin.zip

@@ -13,6 +13,7 @@ aabResPlugin/
 ├── logfilter/           构建日志过滤插件，独立 Gradle 工程
 ├── rremove/             R 类瘦身插件，独立 Gradle 工程
 ├── dependencies/        依赖拦截插件，独立 Gradle 工程
+├── metaRemove/          移除 DebugMetadata 的插件，独立 Gradle 工程
 ├── .github/workflows/   推送到对应分支后发布
 ├── settings.gradle.kts  include :app，并用 includeBuild 引入插件
 └── gradle.properties    示例应用的 Android / Gradle 开关
@@ -26,6 +27,7 @@ aabResPlugin/
 | `logfilter` | Settings 插件。按前缀丢掉构建日志，命令行和 Android Studio 都生效 | `io.github.primer1889.logfilter` | [logfilter/README.md](logfilter/README.md) |
 | `rremove` | AGP 8+。在 dex 之前删除 `removeList` 里没有外部引用的 R 字段 | `io.github.primer1889.rremove` | [rremove/README.md](rremove/README.md) |
 | `dependencies` | 扫描变体依赖树，拦截配置列表里的库或指定版本 | `io.github.primer1889.dependencies` | [dependencies/README.md](dependencies/README.md) |
+| `metaRemove` | AGP 8+。在 dex 之前移除命中包名前缀的类上的 `@DebugMetadata` | `io.github.primer1889.metaremove` | [metaRemove/README.md](metaRemove/README.md) |
 | `app` | `com.android.application` 示例模块，用来跑上面的插件 | — | `app/build.gradle.kts` |
 
 每个插件目录都是单独的 Gradle 工程，自带 `settings.gradle.kts` 和 `build.gradle.kts`。这些插件都由 JitPack 按 git tag 构建。
@@ -38,8 +40,9 @@ aabResPlugin/
 | `.github/workflows/logfilter.yml` | `dev/loginfilter` | `logfilter/**`、`jitpack.yml`、`.github/workflows/logfilter.yml` |
 | `.github/workflows/rremove.yml` | `dev/rremove` | `rremove/**`、`jitpack.yml`、`.github/workflows/rremove.yml` |
 | `.github/workflows/dependencies.yml` | `dev/dependencies` | `dependencies/**`、`jitpack.yml`、`.github/workflows/dependencies.yml` |
+| `.github/workflows/metaRemove.yml` | `dev/metaRemove` | `metaRemove/**`、`jitpack.yml`、`.github/workflows/metaRemove.yml` |
 
-这些工作流都会把补丁版本加一，然后分别打 tag `resguard-<version>`、`logfilter-<version>`、`rremove-<version>`、`dependencies-<version>`，由 JitPack 构建。
+这些工作流都会把补丁版本加一，然后分别打 tag `resguard-<version>`、`logfilter-<version>`、`rremove-<version>`、`dependencies-<version>`、`metaRemove-<version>`，由 JitPack 构建。
 
 ## 示例应用
 
