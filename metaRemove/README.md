@@ -17,14 +17,14 @@ public static final class ooo0O0oo extends SuspendLambda { }
 `c`、`f`、`m`、`l` 会随注解一起从 class 里删掉。Kotlin 的 `@Metadata` 和方法体保留。协程照常执行，调试器里这条挂起调用不再带源文件和行号。
 
 插件 ID：`io.github.primer1889.metaremove`  
-JitPack 坐标：`com.github.Primer1889.aabResPlugin:metaRemove:metaRemove-1.0.0`  
+JitPack 坐标：`com.github.Primer1889.aabResPlugin:metaRemove:metaRemove-1.0.1`  
 入口：`com.aabres.metaremove.MetaRemovePlugin`
 
 `assemble` 和 `bundle` 都会走这次 class 变换。混淆开或关，产物里都不再带这个注解。
 
 ## 接入
 
-插件发布在 [JitPack](https://jitpack.io)。这个仓库按 tag 单独构建一个插件，对外坐标是 `com.github.Primer1889.aabResPlugin:metaRemove`，版本是 git tag `metaRemove-1.0.0`。插件 ID 是 `io.github.primer1889.metaremove`，要在 `settings.gradle.kts` 里把这个 ID 映射到该坐标。
+插件发布在 [JitPack](https://jitpack.io)。这个仓库按 tag 单独构建一个插件，对外坐标是 `com.github.Primer1889.aabResPlugin:metaRemove`，版本是 git tag `metaRemove-1.0.1`。插件 ID 是 `io.github.primer1889.metaremove`，要在 `settings.gradle.kts` 里把这个 ID 映射到该坐标。
 
 ```kotlin
 pluginManagement {
@@ -50,7 +50,7 @@ pluginManagement {
 ```kotlin
 plugins {
     id("com.android.application")
-    id("io.github.primer1889.metaremove") version "metaRemove-1.0.0"
+    id("io.github.primer1889.metaremove") version "metaRemove-1.0.1"
 }
 
 metaRemove {
@@ -153,7 +153,7 @@ com.ngytts.zsewxb$ooo0O0oo c=com.mckj.resource.notification2.common.turbo.Common
 
 ## 发布
 
-JitPack 按 git tag 构建，不上传 Maven Central，也不需要 GPG。推送到 `dev/metaRemove`，且改动落在 `metaRemove/**`、`jitpack.yml` 或 `.github/workflows/metaRemove.yml` 时，工作流会把补丁版本加一，提交后打 tag `metaRemove-1.0.0` 这种名字，再等 JitPack 构建完成。仓库里还有别的插件，所以 tag 带 `metaRemove-` 前缀。发布坐标是 `com.github.Primer1889.aabResPlugin:metaRemove:<tag>`。
+JitPack 按 git tag 构建，不上传 Maven Central，也不需要 GPG。推送到 `dev/metaRemove`，且改动落在 `metaRemove/**`、`jitpack.yml` 或 `.github/workflows/metaRemove.yml` 时，工作流会把补丁版本加一，提交后打 tag `metaRemove-1.0.1` 这种名字，再等 JitPack 构建完成。仓库里还有别的插件，所以 tag 带 `metaRemove-` 前缀。发布坐标是 `com.github.Primer1889.aabResPlugin:metaRemove:<tag>`。
 
 仓库根目录的 `jitpack.yml` 用 JDK 17 和 Gradle 8.11.1，在 `metaRemove` 目录执行 `publishToMavenLocal`。JitPack 传入的 `-Pversion` 就是这个 tag。
 
