@@ -9,13 +9,13 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * 文件型资源在 ZIP 改名后，resources.arsc 的 entry Name 与 type 必须跟着短名走。
+ * 文件型资源在 ZIP 改名后，resources.arsc 的 entry Name 跟着新文件名走，type 保持原名（与 AAB 一致）。
  * 全局值池路径会先被替换；判断是否混淆时若误用新路径，Name 会保持原名，JADX 能完整还原。
  */
 class ArscFileEntryRewriteTest {
 
     @Test
-    fun fileEntryNameAndTypeFollowObfuscatedZipPath() {
+    fun fileEntryNameFollowsObfuscatedZipPathAndTypeStays() {
         val oldPath = "res/drawable/tooltip_frame_dark.xml"
         val newPath = "res/mns/niiy.xml"
         val arsc = minimalArsc(
@@ -33,14 +33,14 @@ class ArscFileEntryRewriteTest {
         val rewritten = result!!
         assertEquals("drawable/niiy", rewritten.nameMapping["drawable/tooltip_frame_dark"])
         assertTrue(rewritten.keyChanged > 0)
-        assertTrue(rewritten.typeChanged > 0)
+        assertEquals(0, rewritten.typeChanged)
+        assertTrue(rewritten.resourceIdRemap.isEmpty())
 
         val table = parseTable(rewritten.bytes)
         assertEquals(listOf(newPath), table.valueStrings)
-        assertEquals(listOf("mns"), table.types)
+        assertEquals(listOf("drawable"), table.types)
         assertEquals(listOf("niiy"), table.keys)
-        assertEquals(listOf("niiy"), table.entryNames(typeName = "mns"))
-        assertFalse(table.types.contains("drawable"))
+        assertEquals(listOf("niiy"), table.entryNames(typeName = "drawable"))
         assertFalse(containsUtf16(rewritten.bytes, "tooltip_frame_dark"))
     }
 
@@ -70,9 +70,9 @@ class ArscFileEntryRewriteTest {
         assertFalse(rewritten.nameMapping.containsKey("drawable/keep"))
 
         val table = parseTable(rewritten.bytes)
-        assertEquals(listOf("niiy"), table.entryNames(typeName = "mns"))
-        assertTrue(table.entryNames(typeName = "drawable").contains("keep"))
-        assertFalse(table.entryNames(typeName = "mns").contains("keep"))
+        assertEquals(listOf("drawable"), table.types)
+        assertEquals(listOf("niiy", "keep"), table.entryNames(typeName = "drawable"))
+        assertTrue(rewritten.resourceIdRemap.isEmpty())
         assertTrue(table.valueStrings.contains("res/mns/niiy.xml"))
         assertTrue(table.valueStrings.contains(kept))
         assertFalse(containsUtf16(rewritten.bytes, "tooltip_frame_dark"))
