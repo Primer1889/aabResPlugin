@@ -91,3 +91,10 @@ dependencyBan {
 }
 
 apply(from = "tools/aab-install.gradle.kts")
+apply(from = "tools/aab-to-apk.gradle.kts")
+
+// AAB 打包成功后把 bundle 转成 universal APK。转换过程在 tools/aab-to-apk.gradle.kts。
+gradle.buildFinished {
+    if (failure != null) return@buildFinished
+    (extra["convertAabToApk"] as? Runnable)?.run()
+}

@@ -78,9 +78,16 @@ private fun org.gradle.api.Project.buildLaunchAppCommand(): List<String> {
     )
 }
 
+/** `project.file()` 会把 `F:\...` 当成 URI，Windows 绝对路径直接用 [java.io.File]。 */
+private fun org.gradle.api.Project.resolveUserPath(raw: String): java.io.File {
+    val path = raw.trim().replace('\\', '/')
+    val windowsAbsolute = path.length >= 3 && path[1] == ':' && path[2] == '/'
+    return if (windowsAbsolute || path.startsWith("/")) java.io.File(path) else file(path)
+}
+
 private fun org.gradle.api.Project.resolveBundletool(): java.io.File {
     val bundletoolRel = findProperty("aabBundletoolJar") as String? ?: "tools/bundletool-all-1.18.3.jar"
-    val bundletool = file(bundletoolRel)
+    val bundletool = resolveUserPath(bundletoolRel)
     require(bundletool.isFile) {
         "未找到 bundletool JAR：${bundletool.absolutePath}（下载 https://github.com/google/bundletool/releases 后放到该路径，或设置 aabBundletoolJar）"
     }
