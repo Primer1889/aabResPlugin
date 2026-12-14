@@ -97,6 +97,17 @@ class ResGuardPlugin : Plugin<Project> {
                 task.transformationRequest.set(apkTransformRequest)
             }
 
+            // 旧版本任务名把 Apk 放在风味和构建类型之间，例如
+            // commonDebug -> resGuardCommonApkDebug。只做别名，避免再次接入 APK 变换。
+            val legacyApkTaskName = legacyApkTaskName(variant.flavorName, variant.buildType)
+            if (legacyApkTaskName != null && legacyApkTaskName != apkTask.name) {
+                project.tasks.register(legacyApkTaskName) { task ->
+                    task.group = TASK_GROUP
+                    task.description = "兼容旧任务名，等价于 ${apkTask.name}"
+                    task.dependsOn(apkTask)
+                }
+            }
+
             // ---- AAB 产物混淆 ----
             val bundleTask = project.tasks.register(
                 "resGuard${capitalized}Bundle",
@@ -183,6 +194,7 @@ class ResGuardPlugin : Plugin<Project> {
          *
          * 支持带工程路径与不带路径的写法，例如：
          * - `:app:resGuardBundleCommonRelease`
+         * - `:app:resGuardCommonApkRelease`
          * - `resguardCommonRelease`
          *
          * 不以本插件前缀开头的任务（如 `aabresguardCommonRelease`）不执行混淆。
@@ -191,6 +203,24 @@ class ResGuardPlugin : Plugin<Project> {
             return taskNames.any { taskName ->
                 leafTaskName(taskName).startsWith(TASK_NAME_PREFIX, ignoreCase = true)
             }
+        }
+
+        /**
+         * 旧 APK 任务名：`resGuard` + 风味 + `Apk` + 构建类型。
+         * `common` + `debug` → `resGuardCommonApkDebug`；无风味的 `debug` → `resGuardApkDebug`。
+         */
+        internal fun legacyApkTaskName(flavorName: String?, buildType: String?): String? {
+            if (buildType.isNullOrEmpty()) return null
+            val buildTypeCap = buildType.replaceFirstChar { ch ->
+                if (ch.isLowerCase()) ch.titlecaseChar() else ch
+            }
+            val flavorCap = flavorName
+                ?.takeIf { it.isNotEmpty() }
+                ?.replaceFirstChar { ch ->
+                    if (ch.isLowerCase()) ch.titlecaseChar() else ch
+                }
+                .orEmpty()
+            return "resGuard${flavorCap}Apk$buildTypeCap"
         }
 
         /** 去掉 `:project:` 路径，只保留叶子任务名。 */
