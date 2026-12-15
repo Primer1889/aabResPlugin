@@ -63,12 +63,10 @@ resGuard {
 
 ## 构建
 
-⚠️ apk 混淆异常
+执行 `resGuard` 开头的任务时，插件会写入 `android.enableResourceOptimizations=false`，关掉 AGP 默认的资源路径缩短。`assembleRelease` 等普通打包不会改这个开关。不需要再在 `gradle.properties` 里手工添加。配置成功时日志包含：
 
-> 需要在根目录 `gradle.properties` 禁用资源优化，生成的 APK 才会正常混淆
-
-```bash
-android.enableResourceOptimizations=false
+```
+[ResGuard] 配置了 android.enableResourceOptimizations=false
 ```
 
 ---
