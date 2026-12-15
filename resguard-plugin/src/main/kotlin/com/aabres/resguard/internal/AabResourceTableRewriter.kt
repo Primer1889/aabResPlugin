@@ -46,7 +46,9 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
         mappingSink: StringBuilder,
         logger: Logger,
         mappingRegistry: ResourceMappingRegistry? = null,
-        idObfuscatePatterns: List<String> = emptyList()
+        idObfuscatePatterns: List<String> = emptyList(),
+        removeMatcher: ArscRemoveMatcher = ArscRemoveMatcher.NONE,
+        removedPaths: MutableCollection<String>? = null
     ): ByteArray? {
         val strippedMapping = BundlePathMapping.stripForResourceTable(mapping, tableEntryPath)
         val idMatcher = IdNameMatcher(idObfuscatePatterns)
@@ -57,6 +59,7 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
         var pathUpdated = 0
         var nameUpdated = 0
         var idUpdated = 0
+        var removedCount = 0
         val nameMapping = LinkedHashMap<String, String>()
 
         for (pi in 0 until builder.packageCount) {
@@ -80,6 +83,7 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
                 val styleType = ti in styleTypeIndices && !isIdTypeName(type.name)
                 for (ei in 0 until type.entryCount) {
                     val entry = type.getEntryBuilder(ei)
+                    removedCount += removeMatchingConfigValues(entry, removeMatcher, removedPaths)
 
                     val entryFilePaths = mutableListOf<String>()
                     for (ci in 0 until entry.configValueCount) {
@@ -140,7 +144,7 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
             }
         }
 
-        if (pathUpdated == 0 && nameUpdated == 0) {
+        if (pathUpdated == 0 && nameUpdated == 0 && removedCount == 0) {
             logger.lifecycle(
                 "[ResGuard] $tableEntryPath 扫描完成，无需更新（pathMapping=${strippedMapping.size} 条）"
             )
@@ -149,9 +153,31 @@ internal object AabResourceTableRewriter : ResObfuscator.Hook {
         mappingRegistry?.recordResourceNames(nameMapping)
         logger.lifecycle(
             "[ResGuard] $tableEntryPath 同步更新：FileReference=$pathUpdated 个，Entry.name=$nameUpdated 个，" +
-                "资源 ID=$idUpdated 个（pathMapping=${strippedMapping.size} 条）"
+                "值删除=$removedCount 个，资源 ID=$idUpdated 个（pathMapping=${strippedMapping.size} 条）"
         )
         return builder.build().toByteArray()
+    }
+
+    /** 只删文件型配置值。同一次 entry 里没被命中的密度保留，entry id 不动。 */
+    private fun removeMatchingConfigValues(
+        entry: Resources.Entry.Builder,
+        matcher: ArscRemoveMatcher,
+        removedPaths: MutableCollection<String>?
+    ): Int {
+        if (!matcher.enabled || entry.configValueCount == 0) return 0
+        val drop = ArrayList<Int>()
+        for (index in 0 until entry.configValueCount) {
+            val value = entry.getConfigValue(index).value
+            if (!value.hasItem() || !value.item.hasFile()) continue
+            val path = value.item.file.path
+            if (!matcher.matchesResourcePath(path)) continue
+            drop += index
+            removedPaths?.add(matcher.canonicalResourcePath(path))
+        }
+        for (index in drop.asReversed()) {
+            entry.removeConfigValue(index)
+        }
+        return drop.size
     }
 
     /**

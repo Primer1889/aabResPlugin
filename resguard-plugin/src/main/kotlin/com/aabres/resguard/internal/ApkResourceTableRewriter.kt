@@ -38,20 +38,34 @@ internal object ApkResourceTableRewriter : ResObfuscator.Hook {
         logger: Logger,
         mappingRegistry: ResourceMappingRegistry? = null,
         resourceIdRemap: MutableMap<Int, Int>? = null,
-        idObfuscatePatterns: List<String> = emptyList()
+        idObfuscatePatterns: List<String> = emptyList(),
+        removeMatcher: ArscRemoveMatcher = ArscRemoveMatcher.NONE,
+        removedPaths: MutableCollection<String>? = null
     ): ByteArray? {
         val arscMapping = BundlePathMapping.stripForResourceTable(mapping, tableEntryPath)
-        val result = ArscRewriter.rewrite(rawBytes, arscMapping, idObfuscatePatterns)
+        val stripped = ArscValueRemover.remove(rawBytes, removeMatcher)
+        stripped?.removedPaths?.let { removedPaths?.addAll(it) }
+        val base = stripped?.bytes ?: rawBytes
+        val removedCount = stripped?.removedPaths?.size ?: 0
+        val result = ArscRewriter.rewrite(base, arscMapping, idObfuscatePatterns)
         if (result == null) {
-            logger.lifecycle("[ResGuard] $tableEntryPath: 未命中任何映射条目，跳过重写")
-            return null
+            if (stripped == null) {
+                logger.lifecycle("[ResGuard] $tableEntryPath: 未命中任何映射条目，跳过重写")
+                return null
+            }
+            logger.lifecycle(
+                "[ResGuard] $tableEntryPath 删除资源值 $removedCount 条：" +
+                    "原大小=${rawBytes.size}B，新大小=${base.size}B"
+            )
+            return base
         }
         mappingRegistry?.recordResourceNames(result.nameMapping)
         resourceIdRemap?.putAll(result.resourceIdRemap)
         logger.lifecycle(
             "[ResGuard] $tableEntryPath 重写完成：原大小=${rawBytes.size}B，新大小=${result.bytes.size}B，" +
-                "路径替换=${result.pathChanged}，Type 替换=${result.typeChanged}，Name 替换=${result.keyChanged}，" +
-                "资源 ID 修补=${result.resourceIdRemap.size}（共扫描 ${result.packagesProcessed} 个 package）"
+                "值删除=$removedCount，路径替换=${result.pathChanged}，Type 替换=${result.typeChanged}，" +
+                "Name 替换=${result.keyChanged}，资源 ID 修补=${result.resourceIdRemap.size}" +
+                "（共扫描 ${result.packagesProcessed} 个 package）"
         )
         return result.bytes
     }

@@ -13,7 +13,7 @@ import org.gradle.api.Project
  * - 兼容 AGP 7.x 和 AGP 8.x：基于稳定的 [AndroidComponentsExtension.onVariants]
  *   与 [SingleArtifact] 变体 API。
  * - 支持对 APK（[SingleArtifact.APK]）与 AAB（[SingleArtifact.BUNDLE]）产物做资源混淆。
- * - 通过 DSL [ResGuardExtension] 提供 `enable`、`whiteList`、`idObfuscateList`、`verbose`。
+ * - 通过 DSL [ResGuardExtension] 提供 `enable`、`whiteList`、`idObfuscateList`、`arscRemoveList`、`verbose`。
  *
  * 详细使用说明参见项目根目录下的 README.md。
  */
@@ -27,6 +27,7 @@ class ResGuardPlugin : Plugin<Project> {
                 verbose.convention(false)
                 whiteList.convention(DEFAULT_WHITE_LIST)
                 idObfuscateList.convention(emptySet())
+                arscRemoveList.convention(emptySet())
             }
 
         // 任务始终注册，保证 IDE 同步可见；真正是否混淆由启动任务名前缀决定。
@@ -100,6 +101,7 @@ class ResGuardPlugin : Plugin<Project> {
                 task.verbose.set(extension.verbose)
                 task.whiteList.set(extension.whiteList)
                 task.idObfuscateList.set(extension.idObfuscateList)
+                task.arscRemoveList.set(extension.arscRemoveList)
                 task.variantName.set(variantName)
                 task.mappingFile.set(
                     project.layout.buildDirectory.file(
@@ -144,6 +146,7 @@ class ResGuardPlugin : Plugin<Project> {
                 task.verbose.set(extension.verbose)
                 task.whiteList.set(extension.whiteList)
                 task.idObfuscateList.set(extension.idObfuscateList)
+                task.arscRemoveList.set(extension.arscRemoveList)
                 task.variantName.set(variantName)
                 task.mappingFile.set(
                     project.layout.buildDirectory.file(
@@ -183,12 +186,13 @@ class ResGuardPlugin : Plugin<Project> {
         val verbose = extension.verbose.getOrElse(false)
         val whiteList = extension.whiteList.getOrElse(emptySet()).toList()
         val idObfuscateList = extension.idObfuscateList.getOrElse(emptySet()).toList()
+        val arscRemoveList = extension.arscRemoveList.getOrElse(emptySet()).toList()
         val resourceOptimizations = if (resourceOptimizationsDisabled) "false" else "未关闭"
         project.logger.lifecycle(
             "[ResGuard] 配置 project=${project.path}, enable=$enabled, verbose=$verbose, " +
                 "executeObfuscation=$executeObfuscation, taskNames=$taskNames, " +
                 "android.enableResourceOptimizations=$resourceOptimizations, " +
-                "whiteList=$whiteList, idObfuscateList=$idObfuscateList"
+                "whiteList=$whiteList, idObfuscateList=$idObfuscateList, arscRemoveList=$arscRemoveList"
         )
     }
 
