@@ -7,12 +7,12 @@ Android Gradle 资源混淆打包插件，兼容 **AGP 7+ / AGP 8+**，
 
 ## 快速使用
 
-插件发布在 [JitPack](https://jitpack.io)。这个仓库按 tag 单独构建一个插件，对外坐标是 `com.github.Primer1889.aabResPlugin:resguard`，版本是 git tag `resguard-1.0.21`。插件 ID 是 `io.github.primer1889.resguard`。
+插件发布在 [JitPack](https://jitpack.io)。这个仓库按 tag 单独构建一个插件，对外坐标是 `com.github.Primer1889.aabResPlugin:resguard`，版本是 git tag `resguard-1.0.22`。插件 ID 是 `io.github.primer1889.resguard`。
 
 | 说明 | 值 |
 |---|---|
 | Gradle 插件 ID | `io.github.primer1889.resguard` |
-| JitPack 坐标 | `com.github.Primer1889.aabResPlugin:resguard:resguard-1.0.21` |
+| JitPack 坐标 | `com.github.Primer1889.aabResPlugin:resguard:resguard-1.0.22` |
 
 **1. `settings.gradle.kts`：** 把插件 ID 映射到 JitPack 模块。
 
@@ -43,7 +43,7 @@ pluginManagement {
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
-    id("io.github.primer1889.resguard") version "resguard-1.0.21"
+    id("io.github.primer1889.resguard") version "resguard-1.0.22"
 }
 
 resGuard {
@@ -63,12 +63,10 @@ resGuard {
 
 ## 构建
 
-⚠️ apk 混淆异常
+执行 `resGuard` 开头的任务时，插件会写入 `android.enableResourceOptimizations=false`，关掉 AGP 默认的资源路径缩短。`assembleRelease` 等普通打包不会改这个开关。不需要再在 `gradle.properties` 里手工添加。配置成功时日志包含：
 
-> 需要在根目录 `gradle.properties` 禁用资源优化，生成的 APK 才会正常混淆
-
-```bash
-android.enableResourceOptimizations=false
+```
+[ResGuard] 配置了 android.enableResourceOptimizations=false
 ```
 
 ---
@@ -156,7 +154,7 @@ string/vigame*
 
 ## 发布
 
-JitPack 按 git tag 构建。推送到 `dev/resguard`，且改动落在 `resguard-plugin/**`、`jitpack.yml` 或 `.github/workflows/resguard.yml` 时，工作流会把补丁版本加一，提交后打 tag `resguard-1.0.21` 这种名字，再等 JitPack 构建完成。仓库里还有别的插件，所以 tag 带 `resguard-` 前缀。发布坐标是 `com.github.Primer1889.aabResPlugin:resguard:<tag>`。`logfilter-` 和 `rremove-` 开头的 tag 仍构建各自的插件。
+JitPack 按 git tag 构建。推送到 `dev/resguard`，且改动落在 `resguard-plugin/**`、`jitpack.yml` 或 `.github/workflows/resguard.yml` 时，工作流会把补丁版本加一，提交后打 tag `resguard-1.0.22` 这种名字，再等 JitPack 构建完成。仓库里还有别的插件，所以 tag 带 `resguard-` 前缀。发布坐标是 `com.github.Primer1889.aabResPlugin:resguard:<tag>`。`logfilter-` 和 `rremove-` 开头的 tag 仍构建各自的插件。
 
 仓库根目录的 `jitpack.yml` 用 JDK 17 和 Gradle 8.11.1，按 tag 前缀进入对应目录执行 `publishToMavenLocal`。JitPack 传入的 `-Pversion` 就是这个 tag。
 

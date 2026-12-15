@@ -1,7 +1,7 @@
 package com.aabres.resguard
 
+import com.aabres.resguard.internal.AgpResourceOptimizations
 import com.android.build.api.artifact.SingleArtifact
-import com.android.build.api.variant.AndroidComponentsExtension
 import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import com.android.build.gradle.AppExtension
 import org.gradle.api.Plugin
@@ -32,6 +32,25 @@ class ResGuardPlugin : Plugin<Project> {
         // 任务始终注册，保证 IDE 同步可见；真正是否混淆由启动任务名前缀决定。
         val taskNames = project.gradle.startParameter.taskNames.toMutableList()
         val executeObfuscation = shouldEnableResGuardTasks(taskNames)
+
+        // 只有本次要跑 resGuard 任务时才关掉 AGP 的资源路径缩短。
+        // assembleRelease 等普通打包保持 AGP 默认优化。
+        // 写入必须发生在 afterEvaluate 创建 optimize*Resources 之前。
+        var resourceOptimizationsDisabled = false
+        if (executeObfuscation) {
+            project.pluginManager.withPlugin("com.android.application") {
+                resourceOptimizationsDisabled = AgpResourceOptimizations.disable(project)
+                if (resourceOptimizationsDisabled) {
+                    project.logger.lifecycle(AgpResourceOptimizations.CONFIGURED_LOG)
+                } else {
+                    project.logger.warn(
+                        "[ResGuard] 未能配置 android.enableResourceOptimizations=false，" +
+                            "请在 gradle.properties 中手动添加 android.enableResourceOptimizations=false"
+                    )
+                }
+            }
+        }
+
         if (!executeObfuscation) {
             project.logger.lifecycle(
                 "[ResGuard] 启动任务未匹配前缀 \"$TASK_NAME_PREFIX\"，跳过资源混淆处理。" +
@@ -41,7 +60,13 @@ class ResGuardPlugin : Plugin<Project> {
 
         // DSL 配置块在 apply 之后才会写入，afterEvaluate 时再输出最终配置。
         project.afterEvaluate {
-            logPluginConfig(project, extension, executeObfuscation, taskNames)
+            logPluginConfig(
+                project,
+                extension,
+                executeObfuscation,
+                taskNames,
+                resourceOptimizationsDisabled
+            )
         }
 
         // 仅对 Android Application 模块生效
@@ -151,15 +176,18 @@ class ResGuardPlugin : Plugin<Project> {
         project: Project,
         extension: ResGuardExtension,
         executeObfuscation: Boolean,
-        taskNames: List<String>
+        taskNames: List<String>,
+        resourceOptimizationsDisabled: Boolean
     ) {
         val enabled = extension.enable.getOrElse(true)
         val verbose = extension.verbose.getOrElse(false)
         val whiteList = extension.whiteList.getOrElse(emptySet()).toList()
         val idObfuscateList = extension.idObfuscateList.getOrElse(emptySet()).toList()
+        val resourceOptimizations = if (resourceOptimizationsDisabled) "false" else "未关闭"
         project.logger.lifecycle(
             "[ResGuard] 配置 project=${project.path}, enable=$enabled, verbose=$verbose, " +
                 "executeObfuscation=$executeObfuscation, taskNames=$taskNames, " +
+                "android.enableResourceOptimizations=$resourceOptimizations, " +
                 "whiteList=$whiteList, idObfuscateList=$idObfuscateList"
         )
     }
