@@ -58,6 +58,9 @@ abstract class ResGuardApkTask : DefaultTask() {
     abstract val idObfuscateList: SetProperty<String>
 
     @get:Input
+    abstract val arscRemoveList: SetProperty<String>
+
+    @get:Input
     abstract val variantName: Property<String>
 
     @get:OutputFile
@@ -116,10 +119,12 @@ abstract class ResGuardApkTask : DefaultTask() {
         val verboseLog = verbose.getOrElse(false)
         val whitelist = whiteList.getOrElse(emptySet()).toList()
         val idPatterns = idObfuscateList.getOrElse(emptySet()).toList()
+        val removePatterns = arscRemoveList.getOrElse(emptySet()).toList()
 
         logger.lifecycle(
             "[ResGuard] APK 任务: variant=${variantName.get()}, enable=$isEnabled, " +
-                "whitelist=${whitelist.size} 条, idObfuscate=${idPatterns.size} 条"
+                "whitelist=${whitelist.size} 条, idObfuscate=${idPatterns.size} 条, " +
+                "arscRemove=${removePatterns.size} 条"
         )
 
         val credentials = resolveCredentials()
@@ -145,6 +150,7 @@ abstract class ResGuardApkTask : DefaultTask() {
                 verbose = verboseLog,
                 whiteList = whitelist,
                 idObfuscateList = idPatterns,
+                arscRemoveList = removePatterns,
                 input = input,
                 output = output,
                 mappingSink = mappingText,

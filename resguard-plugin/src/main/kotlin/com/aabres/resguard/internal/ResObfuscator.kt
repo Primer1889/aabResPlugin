@@ -56,6 +56,7 @@ internal object ResObfuscator {
      * 处理单个 ZIP（APK 或 AAB 的 base）：
      * - 若 [enabled] 为 false，执行直通复制。映射文件不记录跳过原因。
      * - 否则对非白名单 res 文件做路径和文件名混淆。[idObfuscateList] 不参与路径筛选。
+     * - [arscRemoveList] 命中的资源路径会从资源表删掉对应配置值，文件也不再写入输出包。
      */
     fun processZip(
         mode: Mode,
@@ -63,6 +64,7 @@ internal object ResObfuscator {
         verbose: Boolean,
         whiteList: List<String>,
         idObfuscateList: List<String> = emptyList(),
+        arscRemoveList: List<String> = emptyList(),
         input: File,
         output: File,
         mappingSink: StringBuilder,
@@ -76,10 +78,14 @@ internal object ResObfuscator {
             "[ResGuard] processZip START mode=$mode, in=${input.absolutePath} (${input.length()}B), " +
                 "out=${output.absolutePath}, hook=${hook.javaClass.simpleName}"
         )
+        val removeMatcher = ArscRemoveMatcher(arscRemoveList)
         if (!enabled) {
             logger.lifecycle("[ResGuard] enable=false，直通复制: ${input.name}")
             input.copyTo(output, overwrite = true)
             return
+        }
+        if (removeMatcher.enabled) {
+            logger.lifecycle("[ResGuard] 资源值删除规则: ${removeMatcher.patterns.joinToString()}")
         }
 
         val matcher = GlobMatcher(whiteList)
@@ -118,6 +124,7 @@ internal object ResObfuscator {
             val normalized = normalizeZipEntryName(name)
             if (normalized.endsWith("/")) continue
             if (!normalized.startsWith(resPrefix)) continue
+            if (removeMatcher.matchesZipEntry(normalized)) continue
             if (matchesResWhitelist(matcher, normalized, mode)) {
                 continue
             }
@@ -141,12 +148,13 @@ internal object ResObfuscator {
         val pathMapping = mappingRegistry.pathMapping()
         val tablePayloadOverrides = HashMap<String, ByteArray>()
         val resourceIdRemap = LinkedHashMap<Int, Int>()
+        val removedPaths = LinkedHashSet<String>()
         if (idObfuscateList.isNotEmpty()) {
             logger.lifecycle("[ResGuard] 资源名称混淆规则: ${idObfuscateList.joinToString()}")
         }
         preRewriteResourceTables(
             input, pathMapping, mappingSink, logger, mappingRegistry, tablePayloadOverrides,
-            resourceIdRemap, idObfuscateList
+            resourceIdRemap, idObfuscateList, removeMatcher, removedPaths
         )
 
         var hookRewritten = tablePayloadOverrides.size
@@ -160,6 +168,13 @@ internal object ResObfuscator {
                 while (iter.hasMoreElements()) {
                     val entry = iter.nextElement()
                     val oldName = normalizeZipEntryName(entry.name)
+                    if (removeMatcher.matchesZipEntry(oldName)) {
+                        if (!entry.isDirectory) {
+                            removedPaths += removeMatcher.canonicalResourcePath(oldName)
+                            if (verbose) logger.lifecycle("[ResGuard] 删除资源文件 $oldName")
+                        }
+                        continue
+                    }
                     val newName = pathMapping[oldName] ?: oldName
 
                     val raw = if (entry.isDirectory) ByteArray(0)
@@ -217,6 +232,11 @@ internal object ResObfuscator {
         }
 
         mappingRegistry.appendToMappingSink(mappingSink)
+        if (removedPaths.isNotEmpty()) {
+            mappingSink.appendLine()
+            mappingSink.appendLine("## 资源值删除")
+            for (path in removedPaths) mappingSink.appendLine(path)
+        }
 
         if (outputFile != output) {
             outputFile.copyTo(output, overwrite = true)
@@ -226,7 +246,8 @@ internal object ResObfuscator {
         logger.lifecycle(
             "[ResGuard] processZip DONE mode=$mode, ${input.name} -> ${output.name}, " +
                 "重命名 ${pathMapping.size} 项, 目录 ${dirNameCache.size} 个, 资源表 $resourceTableRewritten 个, " +
-                "XML 引用 $xmlRewritten 个, 资源映射 ${mappingRegistry.size()} 条, 输出大小=${output.length()}B"
+                "XML 引用 $xmlRewritten 个, 资源映射 ${mappingRegistry.size()} 条, " +
+                "资源值删除 ${removedPaths.size} 条, 输出大小=${output.length()}B"
         )
         if (mode == Mode.BUNDLE && enabled && resourceTableRewritten == 0) {
             logger.warn(
@@ -285,7 +306,9 @@ internal object ResObfuscator {
         mappingRegistry: ResourceMappingRegistry,
         tablePayloadOverrides: MutableMap<String, ByteArray>,
         resourceIdRemap: MutableMap<Int, Int>,
-        idObfuscateList: List<String>
+        idObfuscateList: List<String>,
+        removeMatcher: ArscRemoveMatcher,
+        removedPaths: MutableCollection<String>
     ) {
         ZipFile(input).use { zf ->
             val iter = zf.entries()
@@ -297,13 +320,14 @@ internal object ResObfuscator {
                 when {
                     BundlePathMapping.isResourcesPb(oldName) -> {
                         AabResourceTableRewriter.rewriteResourcesPb(
-                            oldName, raw, pathMapping, mappingSink, logger, mappingRegistry, idObfuscateList
+                            oldName, raw, pathMapping, mappingSink, logger, mappingRegistry, idObfuscateList,
+                            removeMatcher, removedPaths
                         )?.let { tablePayloadOverrides[oldName] = it }
                     }
                     BundlePathMapping.isResourcesArsc(oldName) -> {
                         ApkResourceTableRewriter.rewriteResourcesArsc(
                             oldName, raw, pathMapping, mappingSink, logger, mappingRegistry,
-                            resourceIdRemap, idObfuscateList
+                            resourceIdRemap, idObfuscateList, removeMatcher, removedPaths
                         )?.let { tablePayloadOverrides[oldName] = it }
                     }
                 }

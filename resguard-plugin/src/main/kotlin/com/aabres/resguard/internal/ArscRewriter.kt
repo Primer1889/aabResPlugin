@@ -67,6 +67,25 @@ internal object ArscRewriter {
         val resourceIdRemap: Map<Int, Int> = emptyMap()
     )
 
+    internal data class TableStrings(
+        val tableHeaderSize: Int,
+        val tableSize: Int,
+        val strings: List<String>,
+        val poolChunkSize: Int
+    )
+
+    /** 读取 ResTable 头和全局值字符串池。格式不对时返回 null。 */
+    internal fun readTableGlobalStrings(arsc: ByteArray): TableStrings? {
+        if (arsc.size < 12) return null
+        val buf = ByteBuffer.wrap(arsc).order(ByteOrder.LITTLE_ENDIAN)
+        if ((buf.getShort(0).toInt() and 0xFFFF) != RES_TABLE_TYPE) return null
+        val tableHeaderSize = buf.getShort(2).toInt() and 0xFFFF
+        val tableSize = buf.getInt(4)
+        if (tableHeaderSize < 8 || tableSize <= 0 || tableSize > arsc.size) return null
+        val pool = parseStringPool(arsc, tableHeaderSize) ?: return null
+        return TableStrings(tableHeaderSize, tableSize, pool.strings, pool.chunkSize)
+    }
+
     /**
      * 同时重写全局值池中的文件路径以及每个 package 中被引用了已改名路径的 entry 的 Name。
      *
