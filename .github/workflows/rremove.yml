@@ -162,7 +162,7 @@ jobs:
         git ls-remote --exit-code --tags origin "refs/tags/${tag}"
         echo "Trigger ${pom}"
         for attempt in $(seq 1 40); do
-          curl -fsS -L -o /tmp/jitpack-build.log --max-time 90 "$log" || true
+          curl -fsS -L -o /tmp/jitpack-build.log --max-time 90 "$log" >/dev/null 2>&1 || true
           body=$(curl -fsS "$api")
           status=$(printf '%s' "$body" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("status",""))')
           echo "attempt ${attempt}: status=${status}"
@@ -182,19 +182,38 @@ jobs:
           echo "Timed out waiting for JitPack: ${log}" >&2
           exit 1
         fi
-        curl -fsS -L --max-time 120 -o /tmp/jitpack-build.log "$log" || true
-        if ! grep -F -q "$expected" /tmp/jitpack-build.log; then
-          echo "JitPack did not publish ${expected}" >&2
-          echo "com.github.Primer1889/${module} is a GitHub repo lookup and returns 401." >&2
-          echo "Build log: ${log}" >&2
-          grep -n -A 20 "Build artifacts" /tmp/jitpack-build.log >&2 || true
+        # status=ok 只说明构建记录完成。legacy 构建经常不保留 build.log（API message 为 Not found），
+        # 不能用日志是否包含坐标来判断发布结果。POM 才是实际可下载的产物。
+        pom_file="/tmp/${module}.pom"
+        code="000"
+        for attempt in $(seq 1 12); do
+          code=$(curl -sS -L --max-time 120 -o "$pom_file" -w "%{http_code}" "${pom}?cb=${attempt}" || true)
+          if [ "$code" = "200" ] \
+            && grep -F -q "<groupId>com.github.Primer1889.aabResPlugin</groupId>" "$pom_file" \
+            && grep -F -q "<artifactId>${module}</artifactId>" "$pom_file" \
+            && grep -F -q "<version>${tag}</version>" "$pom_file"; then
+            break
+          fi
+          echo "pom not ready (attempt ${attempt}, http ${code})"
+          sleep 10
+        done
+        if [ "$code" != "200" ] \
+          || ! grep -F -q "<groupId>com.github.Primer1889.aabResPlugin</groupId>" "$pom_file" \
+          || ! grep -F -q "<artifactId>${module}</artifactId>" "$pom_file" \
+          || ! grep -F -q "<version>${tag}</version>" "$pom_file"; then
+          echo "JitPack did not serve ${pom} (http ${code})" >&2
+          cat "$pom_file" >&2 || true
           exit 1
         fi
-        code=$(curl -sS -L --max-time 120 -o /tmp/rremove.pom -w "%{http_code}" "$pom" || true)
-        if [ "$code" != "200" ] || ! grep -F -q "<artifactId>${module}</artifactId>" /tmp/rremove.pom || ! grep -F -q "<groupId>com.github.Primer1889.aabResPlugin</groupId>" /tmp/rremove.pom; then
-          echo "JitPack did not serve ${pom} (http ${code})" >&2
-          echo "Build log: ${log}" >&2
-          cat /tmp/rremove.pom >&2 || true
-          exit 1
+        if curl -fsS -L --max-time 120 -o /tmp/jitpack-build.log "${log}?cb=final"; then
+          if ! grep -F -q "$expected" /tmp/jitpack-build.log; then
+            echo "JitPack build log does not contain ${expected}" >&2
+            echo "com.github.Primer1889/${module} is a GitHub repo lookup and returns 401." >&2
+            echo "Build log: ${log}" >&2
+            grep -n -A 20 "Build artifacts" /tmp/jitpack-build.log >&2 || true
+            exit 1
+          fi
+        else
+          echo "Build log is not available (${log}); published POM is ${pom}"
         fi
         echo "Published ${pom}"
