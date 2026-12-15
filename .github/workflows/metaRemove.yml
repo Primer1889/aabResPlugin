@@ -12,7 +12,7 @@ on:
 
 concurrency:
   group: jitpack-publish-metaRemove
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: write
@@ -27,6 +27,22 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+
+    - name: Update branch to remote tip
+      working-directory: .
+      run: |
+        set -euo pipefail
+        branch="${GITHUB_REF_NAME}"
+        before="$(git rev-parse HEAD)"
+        git fetch origin "$branch"
+        git reset --hard "origin/${branch}"
+        after="$(git rev-parse HEAD)"
+        if [ "$before" != "$after" ]; then
+          echo "branch moved ${before} -> ${after}"
+        fi
+        git log -1 --oneline
 
     - name: set up JDK 17
       uses: actions/setup-java@v4
@@ -90,23 +106,48 @@ jobs:
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
         git add metaRemove/build.gradle.kts metaRemove/README.md
         git commit -m "chore: release metaRemove ${{ env.PLUGIN_VERSION }} [skip ci]"
-        # 分支刚推完时，GitHub 偶尔还写不完 pack，紧接着推 tag 会报 missing necessary objects。
-        push_with_retry() {
+        # 构建期间远程可能又有新提交，直接 push 不是快进，会被拒绝。
+        branch="${GITHUB_REF_NAME}"
+        push_branch() {
           local attempt
           for attempt in 1 2 3 4 5; do
-            if "$@"; then
+            git fetch origin "$branch"
+            if ! git rebase --empty=drop "origin/${branch}"; then
+              echo "rebase onto origin/${branch} failed" >&2
+              git status --short >&2 || true
+              git rebase --abort || true
+              return 1
+            fi
+            if git push origin "HEAD:${branch}"; then
               return 0
             fi
-            echo "command failed (attempt ${attempt}): $* , retrying..." >&2
-            sleep $((attempt * 10))
+            echo "push rejected (attempt ${attempt}), retrying..." >&2
+            if [ "$attempt" -eq 5 ]; then
+              return 1
+            fi
+            sleep $((attempt * 5))
           done
-          echo "command failed: $*" >&2
           return 1
         }
-        push_with_retry git push
+        push_branch
         tag="metaRemove-${{ env.PLUGIN_VERSION }}"
         git tag "$tag"
-        push_with_retry git push origin "$tag"
+        # 分支刚推完时，GitHub 偶尔还写不完 pack，紧接着推 tag 会报 missing necessary objects。
+        push_tag() {
+          local attempt
+          for attempt in 1 2 3 4 5; do
+            if git push origin "$tag"; then
+              return 0
+            fi
+            echo "tag push failed (attempt ${attempt}), retrying..." >&2
+            if [ "$attempt" -eq 5 ]; then
+              return 1
+            fi
+            sleep $((attempt * 10))
+          done
+          return 1
+        }
+        push_tag
 
     - name: Wait for JitPack
       working-directory: .
