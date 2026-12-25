@@ -5,6 +5,7 @@ import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import com.android.build.api.variant.ScopedArtifacts
 import org.gradle.api.Plugin
 import org.gradle.api.Project
+import java.io.File
 
 /**
  * AGP 8 上的 R 类瘦身。
@@ -28,6 +29,9 @@ class RRemovePlugin : Plugin<Project> {
                 .findByType(ApplicationAndroidComponentsExtension::class.java)
                 ?: return@withPlugin
             androidComponents.onVariants { variant ->
+                instrumentationExcludes(project, extension.instrumentationExcludes).forEach { exclude ->
+                    variant.instrumentation.excludes.add(exclude)
+                }
                 val variantName = variant.name
                 val capitalized = variantName.replaceFirstChar { ch ->
                     if (ch.isLowerCase()) ch.titlecaseChar() else ch
@@ -59,18 +63,46 @@ class RRemovePlugin : Plugin<Project> {
             }
         }
 
+        // DSL 配置块在 apply 之后才会写入，afterEvaluate 时再输出最终配置。
         project.afterEvaluate {
-            val enabled = extension.enable.getOrElse(true)
-            val rules = extension.removeList.getOrElse(emptySet()).toList()
-            project.logger.lifecycle(
-                "[rremove] 配置 enable=$enabled, removeList=$rules"
-            )
+            logPluginConfig(project, extension)
             if (!project.plugins.hasPlugin("com.android.application")) {
                 project.logger.warn(
                     "[rremove] 未检测到 com.android.application，插件不生效：${project.path}"
                 )
             }
         }
+    }
+
+    private fun logPluginConfig(project: Project, extension: RRemoveExtension) {
+        val enabled = extension.enable.getOrElse(true)
+        val rules = extension.removeList.getOrElse(emptySet()).toList()
+        val rawExcludes = extension.instrumentationExcludes
+        val resolvedExcludes = instrumentationExcludes(project, rawExcludes)
+        project.logger.lifecycle(
+            "[rremove] 配置 enable=$enabled, removeList=$rules, " +
+                "instrumentationExcludes=${formatExcludes(rawExcludes)}, " +
+                "resolvedExcludes=$resolvedExcludes"
+        )
+    }
+
+    private fun formatExcludes(value: Any?): String = when (value) {
+        null -> "null"
+        is File -> value.path
+        else -> value.toString()
+    }
+
+    private fun instrumentationExcludes(project: Project, value: Any?): List<String> {
+        return when (value) {
+            null -> emptyList()
+            is File -> if (value.isFile) value.readLines() else emptyList()
+            is String -> {
+                val file = project.file(value)
+                if (file.isFile) file.readLines() else listOf(value)
+            }
+            is Iterable<*> -> value.flatMap { instrumentationExcludes(project, it) }
+            else -> listOf(value.toString())
+        }.map(String::trim).filter(String::isNotEmpty)
     }
 
     private companion object {

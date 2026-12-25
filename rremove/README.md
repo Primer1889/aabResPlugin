@@ -10,14 +10,14 @@ AGP 8+ 的 R 类瘦身插件，对应 ByteX [shrink-r-plugin](https://github.com
 R 类自己的 `<clinit>` 给字段赋值不算外部引用。只要还有 `GETSTATIC` 或其它字段指令，字段就保留。资源表不改。
 
 插件 ID：`io.github.primer1889.rremove`  
-JitPack 坐标：`com.github.Primer1889.aabResPlugin:rremove:rremove-1.0.7`  
+JitPack 坐标：`com.github.Primer1889.aabResPlugin:rremove:rremove-1.0.9`  
 入口：`com.aabres.rremove.RRemovePlugin`
 
 `assemble` 和 `bundle` 都会走这次 class 变换，不用再改打好的 APK。
 
 ## 接入
 
-插件发布在 [JitPack](https://jitpack.io)。这个仓库按 tag 单独构建一个插件，对外坐标是 `com.github.Primer1889.aabResPlugin:rremove`，版本是 git tag `rremove-1.0.7`。插件 ID 是 `io.github.primer1889.rremove`，要在 `settings.gradle.kts` 里把这个 ID 映射到该坐标。
+插件发布在 [JitPack](https://jitpack.io)。这个仓库按 tag 单独构建一个插件，对外坐标是 `com.github.Primer1889.aabResPlugin:rremove`，版本是 git tag `rremove-1.0.9`。插件 ID 是 `io.github.primer1889.rremove`，要在 `settings.gradle.kts` 里把这个 ID 映射到该坐标。
 
 ```kotlin
 pluginManagement {
@@ -43,7 +43,7 @@ pluginManagement {
 ```kotlin
 plugins {
     id("com.android.application")
-    id("io.github.primer1889.rremove") version "rremove-1.0.7"
+    id("io.github.primer1889.rremove") version "rremove-1.0.9"
 }
 
 rremove {
@@ -51,10 +51,45 @@ rremove {
     removeList = setOf(
         "vigame*"
     )
+    // 可填文件路径，文件按行读取；也可直接填字符串列表。
+    instrumentationExcludes = listOf(
+        "com/applovin/impl/c5",
+        "com/applovin/impl/l4",
+        "com/applovin/impl/z4",
+        "com/applovin/impl/x4",
+        "com/applovin/impl/sj",
+        "com/mbridge/msdk/config/component/wei/monitor/a",
+        "com/mbridge/msdk/setting/util/a",
+        "com/mbridge/msdk/setting/util/b",
+        "com/mbridge/msdk/setting/b",
+        "com/mbridge/msdk/setting/h",
+        "com/vivo/mobilead/antifraud/l111l11111lIl/l1111l111111Il",
+        "com/vietnq308/obf/kL2",
+        "com/vietnq308/obf/kd0$a",
+        "com/vietnq308/obf/mL2",
+        "com/vietnq308/obf/c53",
+        "com/vietnq308/obf/zR2",
+        // 也支持通配符
+        // "com/applovin/impl/*",
+        // "com/mbridge/msdk/setting/**"
+    )
+
+    // 也可以从文件读取，每行一个 class 路径：
+    // instrumentationExcludes = "config/asm-excludes.txt"
 }
 ```
 
 `removeList` 为空时不删除任何字段。
+
+`instrumentationExcludes` 支持文件路径或字符串列表。每项使用 class 的内部路径匹配当前类，例如 `com/applovin/impl/c5`；不需要加 `.class`。支持通配符，例如 `com/applovin/impl/*` 匹配一层，`com/mbridge/msdk/setting/**` 匹配任意层级。传入文件时按行读取，空行会忽略，然后逐项添加到 `variant.instrumentation.excludes`。
+
+插件应用后会打印 `RRemoveExtension` 配置，日志包含：
+
+```
+[rremove] 配置 enable=true, removeList=[vigame*], instrumentationExcludes=..., resolvedExcludes=...
+```
+
+`resolvedExcludes` 是文件按行读取或列表展开后，实际写入 `variant.instrumentation.excludes` 的结果。
 
 ## 规则
 
@@ -162,7 +197,7 @@ com.tencent.turingfd.sdk.R.drawable.vigame_unused = 0x7f0803a9 (com/tencent/turi
 
 ## 发布
 
-JitPack 按 git tag 构建，不上传 Maven Central，也不需要 GPG。推送到 `dev/rremove`，且改动落在 `rremove/**`、`jitpack.yml` 或 `.github/workflows/rremove.yml` 时，工作流会把补丁版本加一，提交后打 tag `rremove-1.0.7` 这种名字，再等 JitPack 构建完成。仓库里还有别的插件，所以 tag 带 `rremove-` 前缀。发布坐标是 `com.github.Primer1889.aabResPlugin:rremove:<tag>`。
+JitPack 按 git tag 构建，不上传 Maven Central，也不需要 GPG。推送到 `dev/rremove`，且改动落在 `rremove/**`、`jitpack.yml` 或 `.github/workflows/rremove.yml` 时，工作流会把补丁版本加一，提交后打 tag `rremove-1.0.9` 这种名字，再等 JitPack 构建完成。仓库里还有别的插件，所以 tag 带 `rremove-` 前缀。发布坐标是 `com.github.Primer1889.aabResPlugin:rremove:<tag>`。
 
 仓库根目录的 `jitpack.yml` 用 JDK 17 和 Gradle 8.11.1，在 `rremove` 目录执行 `publishToMavenLocal`。JitPack 传入的 `-Pversion` 就是这个 tag。
 

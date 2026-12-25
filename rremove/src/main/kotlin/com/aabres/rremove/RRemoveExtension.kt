@@ -17,6 +17,11 @@ abstract class RRemoveExtension {
     /** 要删除的字段名规则。空列表不会删除任何字段。 */
     abstract val removeList: SetProperty<String>
 
+    /**
+     * AGP instrumentation 排除项。可以是文件路径，也可以是字符串列表；文件按行读取。
+     */
+    var instrumentationExcludes: Any? = null
+
     fun removeList(vararg patterns: String) {
         removeList.addAll(patterns.toList())
     }
