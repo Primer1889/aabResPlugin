@@ -5,6 +5,7 @@ import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import com.android.build.api.variant.ScopedArtifacts
 import org.gradle.api.Plugin
 import org.gradle.api.Project
+import java.io.File
 
 /**
  * AGP 8 上的 R 类瘦身。
@@ -28,6 +29,9 @@ class RRemovePlugin : Plugin<Project> {
                 .findByType(ApplicationAndroidComponentsExtension::class.java)
                 ?: return@withPlugin
             androidComponents.onVariants { variant ->
+                instrumentationExcludes(project, extension.instrumentationExcludes).forEach { exclude ->
+                    variant.instrumentation.excludes.add(exclude)
+                }
                 val variantName = variant.name
                 val capitalized = variantName.replaceFirstChar { ch ->
                     if (ch.isLowerCase()) ch.titlecaseChar() else ch
@@ -71,6 +75,19 @@ class RRemovePlugin : Plugin<Project> {
                 )
             }
         }
+    }
+
+    private fun instrumentationExcludes(project: Project, value: Any?): List<String> {
+        return when (value) {
+            null -> emptyList()
+            is File -> if (value.isFile) value.readLines() else emptyList()
+            is String -> {
+                val file = project.file(value)
+                if (file.isFile) file.readLines() else listOf(value)
+            }
+            is Iterable<*> -> value.flatMap { instrumentationExcludes(project, it) }
+            else -> listOf(value.toString())
+        }.map(String::trim).filter(String::isNotEmpty)
     }
 
     private companion object {

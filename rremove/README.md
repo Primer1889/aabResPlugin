@@ -51,10 +51,37 @@ rremove {
     removeList = setOf(
         "vigame*"
     )
+    // 可填文件路径，文件按行读取；也可直接填字符串列表。
+    instrumentationExcludes = listOf(
+        "com/applovin/impl/c5",
+        "com/applovin/impl/l4",
+        "com/applovin/impl/z4",
+        "com/applovin/impl/x4",
+        "com/applovin/impl/sj",
+        "com/mbridge/msdk/config/component/wei/monitor/a",
+        "com/mbridge/msdk/setting/util/a",
+        "com/mbridge/msdk/setting/util/b",
+        "com/mbridge/msdk/setting/b",
+        "com/mbridge/msdk/setting/h",
+        "com/vivo/mobilead/antifraud/l111l11111lIl/l1111l111111Il",
+        "com/vietnq308/obf/kL2",
+        "com/vietnq308/obf/kd0$a",
+        "com/vietnq308/obf/mL2",
+        "com/vietnq308/obf/c53",
+        "com/vietnq308/obf/zR2",
+        // 也支持通配符
+        // "com/applovin/impl/*",
+        // "com/mbridge/msdk/setting/**"
+    )
+
+    // 也可以从文件读取，每行一个 class 路径：
+    // instrumentationExcludes = "config/asm-excludes.txt"
 }
 ```
 
 `removeList` 为空时不删除任何字段。
+
+`instrumentationExcludes` 支持文件路径或字符串列表。每项使用 class 的内部路径匹配当前类，例如 `com/applovin/impl/c5`；不需要加 `.class`。支持通配符，例如 `com/applovin/impl/*` 匹配一层，`com/mbridge/msdk/setting/**` 匹配任意层级。传入文件时按行读取，空行会忽略，然后逐项添加到 `variant.instrumentation.excludes`。
 
 ## 规则
 
