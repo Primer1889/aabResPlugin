@@ -83,6 +83,14 @@ rremove {
 
 `instrumentationExcludes` 支持文件路径或字符串列表。每项使用 class 的内部路径匹配当前类，例如 `com/applovin/impl/c5`；不需要加 `.class`。支持通配符，例如 `com/applovin/impl/*` 匹配一层，`com/mbridge/msdk/setting/**` 匹配任意层级。传入文件时按行读取，空行会忽略，然后逐项添加到 `variant.instrumentation.excludes`。
 
+插件应用后会打印 `RRemoveExtension` 配置，日志包含：
+
+```
+[rremove] 配置 enable=true, removeList=[vigame*], instrumentationExcludes=..., resolvedExcludes=...
+```
+
+`resolvedExcludes` 是文件按行读取或列表展开后，实际写入 `variant.instrumentation.excludes` 的结果。
+
 ## 规则
 
 一条规则命中下面任一写法即可：
